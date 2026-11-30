@@ -1,0 +1,162 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil pengguna dan peran akses LaundryPro",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["owner", "admin", "kasir", "produksi", "kurir", "pending"] },
+        "status": { "type": "string", "enum": ["approved", "pending", "suspended"] },
+        "branchName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "photoURL", "role", "status", "branchName", "createdAt", "updatedAt"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Pengaturan identitas toko, cabang, catatan struk, dan gambar QRIS",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "branchName": { "type": "string", "maxLength": 100 },
+        "receiptFooter": { "type": "string", "maxLength": 500 },
+        "qrisImageBase64": { "type": "string", "maxLength": 350000 },
+        "logoBase64": { "type": "string", "maxLength": 150000 },
+        "ownerEmail": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "tagline", "address", "phone", "branchName", "receiptFooter", "qrisImageBase64", "logoBase64", "ownerEmail", "updatedAt"]
+    },
+    "LaundryService": {
+      "title": "LaundryService",
+      "description": "Katalog layanan laundry kiloan, satuan, dan express",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["kiloan", "satuan", "express"] },
+        "unit": { "type": "string", "enum": ["kg", "pcs", "paket"] },
+        "price": { "type": "number" },
+        "estimatedHours": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "unit", "price", "estimatedHours", "isActive", "description", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Data pelanggan, poin member, dan ringkasan transaksi",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 5, "maxLength": 30 },
+        "address": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "memberPoints": { "type": "number" },
+        "totalOrders": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "phone", "address", "notes", "memberPoints", "totalOrders", "totalSpent", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Order laundry internal lengkap dengan item, pembayaran, foto kondisi, dan status produksi",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "publicToken": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-zA-Z0-9]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerPhone": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "depositUsed": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "remainingAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["belum_bayar", "dp", "lunas"] },
+        "paymentMethod": { "type": "string", "enum": ["tunai", "transfer", "qris", "belum_pilih"] },
+        "status": { "type": "string", "enum": ["Diterima", "Dicuci", "Dikeringkan", "Disetrika", "Siap Diambil", "Selesai"] },
+        "estimatedDoneAt": { "type": "string", "maxLength": 50 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "conditionPhotoBase64": { "type": "string", "maxLength": 400000 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "isOfflineCreated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "invoiceNumber", "publicToken", "customerId", "customerName", "customerPhone",
+        "items", "subtotal", "discountAmount", "depositUsed", "totalAmount", "paidAmount",
+        "remainingAmount", "paymentStatus", "paymentMethod", "status", "estimatedDoneAt",
+        "notes", "conditionPhotoBase64", "createdByUid", "createdByName", "isOfflineCreated",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PublicOrderStatus": {
+      "title": "PublicOrderStatus",
+      "description": "Status order publik terisolasi tanpa PII untuk halaman /cek/{token}",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-zA-Z0-9]+$" },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "storeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Diterima", "Dicuci", "Dikeringkan", "Disetrika", "Siap Diambil", "Selesai"] },
+        "estimatedDoneAt": { "type": "string", "maxLength": 50 },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "remainingAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["belum_bayar", "dp", "lunas"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "token", "orderId", "invoiceNumber", "storeName", "status",
+        "estimatedDoneAt", "totalAmount", "paidAmount", "remainingAmount",
+        "paymentStatus", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil pengguna LaundryPro dengan peran RBAC dan status persetujuan Owner"
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Pengaturan toko LaundryPro termasuk identitas cabang dan gambar QRIS"
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/LaundryService" },
+      "description": "Katalog layanan dan harga laundry"
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Data pelanggan dan poin member (terisolasi hanya untuk staf disetujui)"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Order laundry internal dengan rincian item, pembayaran, dan foto kondisi"
+    },
+    "/publicOrderStatus/{token}": {
+      "schema": { "$ref": "#/entities/PublicOrderStatus" },
+      "description": "Data status publik terpisah untuk halaman /cek/{token} tanpa PII"
+    }
+  }
+}

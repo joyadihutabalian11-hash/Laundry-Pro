@@ -1,0 +1,6 @@
+{
+  "name": "LaundryPro",
+  "description": "Sistem manajemen toko laundry enterprise dengan kasir POS, pelacakan status realtime, struk thermal/A4, dan dukungan offline PWA.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,251 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-[#F1F5F9] text-slate-900 dark:bg-[#071122] dark:text-slate-100 antialiased;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* --- 3D Enterprise Surface & Depth System --- */
+.lp-card-3d {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow:
+    0 1px 2px rgba(11, 30, 59, 0.06),
+    0 6px 16px -4px rgba(11, 30, 59, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.dark .lp-card-3d {
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.35),
+    0 10px 24px -6px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.lp-tile-3d {
+  transform-style: preserve-3d;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease;
+  box-shadow:
+    0 2px 4px rgba(11, 30, 59, 0.07),
+    0 8px 20px -6px rgba(11, 30, 59, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.lp-tile-3d:hover {
+  transform: perspective(900px) rotateX(2deg) rotateY(-2deg) translateY(-3px);
+  box-shadow:
+    0 6px 12px rgba(11, 30, 59, 0.1),
+    0 16px 28px -8px rgba(11, 30, 59, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.dark .lp-tile-3d {
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.4),
+    0 10px 24px -6px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.dark .lp-tile-3d:hover {
+  transform: perspective(900px) rotateX(2deg) rotateY(-2deg) translateY(-3px);
+  box-shadow:
+    0 8px 16px rgba(0, 0, 0, 0.55),
+    0 18px 32px -8px rgba(200, 155, 60, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.lp-btn-3d {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow:
+    0 3px 0 rgba(7, 20, 40, 0.45),
+    0 6px 14px -3px rgba(11, 30, 59, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.lp-btn-3d:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 4px 0 rgba(7, 20, 40, 0.45),
+    0 10px 18px -4px rgba(11, 30, 59, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.lp-btn-3d:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 0 rgba(7, 20, 40, 0.45),
+    0 3px 6px -2px rgba(11, 30, 59, 0.2);
+}
+
+.lp-btn-gold-3d {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow:
+    0 3px 0 #8F6A1D,
+    0 6px 14px -3px rgba(200, 155, 60, 0.35),
+    inset 0 1px 0 rgba(255, 245, 214, 0.45);
+}
+
+.lp-btn-gold-3d:hover {
+  transform: translateY(-1px);
+}
+
+.lp-btn-gold-3d:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 0 #8F6A1D,
+    0 2px 6px -2px rgba(200, 155, 60, 0.25);
+}
+
+.lp-icon-3d {
+  box-shadow:
+    0 4px 10px -2px rgba(11, 30, 59, 0.25),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.2);
+}
+
+/* --- Login 3D Washing Machine Animation --- */
+.lp-washer-scene {
+  perspective: 1100px;
+}
+
+.lp-washer-cabinet {
+  transform: rotateY(-12deg) rotateX(4deg);
+  transform-style: preserve-3d;
+  box-shadow:
+    22px 26px 48px rgba(5, 13, 28, 0.55),
+    -4px -4px 18px rgba(255, 255, 255, 0.08),
+    inset 0 2px 3px rgba(255, 255, 255, 0.28);
+  animation: lp-washer-float 6s ease-in-out infinite;
+}
+
+.lp-washer-drum-spin {
+  animation: lp-drum-spin 5.5s linear infinite;
+}
+
+.lp-washer-water-swirl {
+  animation: lp-water-swirl 3.6s ease-in-out infinite;
+}
+
+@keyframes lp-washer-float {
+  0%, 100% {
+    transform: rotateY(-12deg) rotateX(4deg) translateY(0px);
+  }
+  50% {
+    transform: rotateY(-8deg) rotateX(6deg) translateY(-8px);
+  }
+}
+
+@keyframes lp-drum-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes lp-water-swirl {
+  0%, 100% {
+    transform: translateY(0px) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(4deg);
+  }
+}
+
+/* --- Reduce Motion Compliance --- */
+@media (prefers-reduced-motion: reduce) {
+  .lp-card-3d,
+  .lp-tile-3d,
+  .lp-btn-3d,
+  .lp-btn-gold-3d {
+    transition: none !important;
+  }
+  .lp-tile-3d:hover,
+  .lp-btn-3d:hover,
+  .lp-btn-3d:active,
+  .lp-btn-gold-3d:hover,
+  .lp-btn-gold-3d:active {
+    transform: none !important;
+  }
+  .lp-washer-cabinet,
+  .lp-washer-drum-spin,
+  .lp-washer-water-swirl {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+/* --- Dedicated Thermal (58mm / 80mm) & A4 Print Rules --- */
+@media print {
+  @page {
+    margin: 4mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-container {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+
+  .print-paper-58mm {
+    width: 54mm !important;
+    max-width: 54mm !important;
+    margin: 0 auto !important;
+    font-size: 10px !important;
+    line-height: 1.35 !important;
+  }
+
+  .print-paper-80mm {
+    width: 74mm !important;
+    max-width: 74mm !important;
+    margin: 0 auto !important;
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+  }
+
+  .print-paper-a4 {
+    width: 190mm !important;
+    max-width: 190mm !important;
+    margin: 0 auto !important;
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+  }
+}

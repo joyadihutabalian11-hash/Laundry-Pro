@@ -1,0 +1,329 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Health check document for SDK startup verification
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function isValidId(id) { return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isValidToken(token) { return token is string && token.size() >= 16 && token.size() <= 64 && token.matches('^[a-zA-Z0-9]+$'); }
+
+    function isBootstrapOwner() {
+      return isSignedIn() && request.auth.token.email == 'joyadihutabalian11@gmail.com';
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isApprovedStaff() {
+      return isBootstrapOwner() || (
+        isSignedIn() && userDocExists() &&
+        userDoc().status == 'approved' &&
+        userDoc().role in ['owner', 'admin', 'kasir', 'produksi', 'kurir']
+      );
+    }
+
+    function isOwner() {
+      return isBootstrapOwner() || (
+        isSignedIn() && userDocExists() &&
+        userDoc().status == 'approved' && userDoc().role == 'owner'
+      );
+    }
+
+    function isOwnerOrAdmin() {
+      return isBootstrapOwner() || (
+        isSignedIn() && userDocExists() &&
+        userDoc().status == 'approved' && userDoc().role in ['owner', 'admin']
+      );
+    }
+
+    function isKasir() {
+      return isSignedIn() && userDocExists() &&
+        userDoc().status == 'approved' && userDoc().role == 'kasir';
+    }
+
+    function isProduksiOrKurir() {
+      return isSignedIn() && userDocExists() &&
+        userDoc().status == 'approved' && userDoc().role in ['produksi', 'kurir'];
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(d, uidParam) {
+      return d.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'role', 'status', 'branchName', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'status', 'branchName', 'createdAt', 'updatedAt'])
+        && d.uid == uidParam
+        && d.email is string && d.email.size() >= 3 && d.email.size() <= 200
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120
+        && d.photoURL is string && d.photoURL.size() <= 500
+        && d.role in ['owner', 'admin', 'kasir', 'produksi', 'kurir', 'pending']
+        && d.status in ['approved', 'pending', 'suspended']
+        && d.branchName is string && d.branchName.size() <= 100
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidSettings(d) {
+      return d.keys().hasAll(['name', 'tagline', 'address', 'phone', 'branchName', 'receiptFooter', 'qrisImageBase64', 'logoBase64', 'ownerEmail', 'updatedAt'])
+        && d.keys().hasOnly(['name', 'tagline', 'address', 'phone', 'branchName', 'receiptFooter', 'qrisImageBase64', 'logoBase64', 'ownerEmail', 'updatedAt'])
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.tagline is string && d.tagline.size() <= 160
+        && d.address is string && d.address.size() <= 300
+        && d.phone is string && d.phone.size() <= 30
+        && d.branchName is string && d.branchName.size() <= 100
+        && d.receiptFooter is string && d.receiptFooter.size() <= 500
+        && d.qrisImageBase64 is string && d.qrisImageBase64.size() <= 350000
+        && d.logoBase64 is string && d.logoBase64.size() <= 150000
+        && d.ownerEmail is string && d.ownerEmail.size() <= 200
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidService(d, idParam) {
+      return d.keys().hasAll(['id', 'name', 'category', 'unit', 'price', 'estimatedHours', 'isActive', 'description', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'name', 'category', 'unit', 'price', 'estimatedHours', 'isActive', 'description', 'createdAt', 'updatedAt'])
+        && d.id == idParam
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 100
+        && d.category in ['kiloan', 'satuan', 'express']
+        && d.unit in ['kg', 'pcs', 'paket']
+        && d.price is number && d.price >= 0 && d.price <= 100000000
+        && d.estimatedHours is number && d.estimatedHours >= 1 && d.estimatedHours <= 720
+        && d.isActive is bool
+        && d.description is string && d.description.size() <= 300
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(d, idParam) {
+      return d.keys().hasAll(['id', 'name', 'phone', 'address', 'notes', 'memberPoints', 'totalOrders', 'totalSpent', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'name', 'phone', 'address', 'notes', 'memberPoints', 'totalOrders', 'totalSpent', 'createdAt', 'updatedAt'])
+        && d.id == idParam
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.phone is string && d.phone.size() >= 5 && d.phone.size() <= 30
+        && d.address is string && d.address.size() <= 300
+        && d.notes is string && d.notes.size() <= 500
+        && d.memberPoints is number && d.memberPoints >= 0 && d.memberPoints <= 10000000
+        && d.totalOrders is number && d.totalOrders >= 0 && d.totalOrders <= 1000000
+        && d.totalSpent is number && d.totalSpent >= 0 && d.totalSpent <= 100000000000
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidOrderItem(item) {
+      return item is map
+        && item.keys().hasAll(['serviceId', 'serviceName', 'category', 'unit', 'qty', 'price', 'subtotal'])
+        && item.keys().hasOnly(['serviceId', 'serviceName', 'category', 'unit', 'qty', 'price', 'subtotal'])
+        && item.serviceId is string && item.serviceId.size() >= 1 && item.serviceId.size() <= 128
+        && item.serviceName is string && item.serviceName.size() >= 1 && item.serviceName.size() <= 100
+        && item.category in ['kiloan', 'satuan', 'express']
+        && item.unit in ['kg', 'pcs', 'paket']
+        && item.qty is number && item.qty > 0 && item.qty <= 10000
+        && item.price is number && item.price >= 0 && item.price <= 100000000
+        && item.subtotal is number && item.subtotal >= 0 && item.subtotal <= 1000000000;
+    }
+
+    function isValidOrder(d, idParam) {
+      return d.keys().hasAll([
+          'id', 'invoiceNumber', 'publicToken', 'customerId', 'customerName', 'customerPhone',
+          'items', 'subtotal', 'discountAmount', 'depositUsed', 'totalAmount', 'paidAmount',
+          'remainingAmount', 'paymentStatus', 'paymentMethod', 'status', 'estimatedDoneAt',
+          'notes', 'conditionPhotoBase64', 'createdByUid', 'createdByName', 'isOfflineCreated',
+          'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'id', 'invoiceNumber', 'publicToken', 'customerId', 'customerName', 'customerPhone',
+          'items', 'subtotal', 'discountAmount', 'depositUsed', 'totalAmount', 'paidAmount',
+          'remainingAmount', 'paymentStatus', 'paymentMethod', 'status', 'estimatedDoneAt',
+          'notes', 'conditionPhotoBase64', 'createdByUid', 'createdByName', 'isOfflineCreated',
+          'createdAt', 'updatedAt'
+        ])
+        && d.id == idParam
+        && d.invoiceNumber is string && d.invoiceNumber.size() >= 4 && d.invoiceNumber.size() <= 64
+        && isValidToken(d.publicToken)
+        && isValidId(d.customerId)
+        && d.customerName is string && d.customerName.size() >= 1 && d.customerName.size() <= 120
+        && d.customerPhone is string && d.customerPhone.size() >= 4 && d.customerPhone.size() <= 30
+        && d.items is list && d.items.size() >= 1 && d.items.size() <= 50 && isValidOrderItem(d.items[0])
+        && d.subtotal is number && d.subtotal >= 0 && d.subtotal <= 1000000000
+        && d.discountAmount is number && d.discountAmount >= 0 && d.discountAmount <= 1000000000
+        && d.depositUsed is number && d.depositUsed >= 0 && d.depositUsed <= 1000000000
+        && d.totalAmount is number && d.totalAmount >= 0 && d.totalAmount <= 1000000000
+        && d.paidAmount is number && d.paidAmount >= 0 && d.paidAmount <= 1000000000
+        && d.remainingAmount is number && d.remainingAmount >= 0 && d.remainingAmount <= 1000000000
+        && d.paymentStatus in ['belum_bayar', 'dp', 'lunas']
+        && d.paymentMethod in ['tunai', 'transfer', 'qris', 'belum_pilih']
+        && d.status in ['Diterima', 'Dicuci', 'Dikeringkan', 'Disetrika', 'Siap Diambil', 'Selesai']
+        && d.estimatedDoneAt is string && d.estimatedDoneAt.size() >= 4 && d.estimatedDoneAt.size() <= 50
+        && d.notes is string && d.notes.size() <= 1000
+        && d.conditionPhotoBase64 is string && d.conditionPhotoBase64.size() <= 400000
+        && d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128
+        && d.createdByName is string && d.createdByName.size() >= 1 && d.createdByName.size() <= 120
+        && d.isOfflineCreated is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidPublicOrderStatus(d, tokenParam) {
+      return d.keys().hasAll([
+          'token', 'orderId', 'invoiceNumber', 'storeName', 'status',
+          'estimatedDoneAt', 'totalAmount', 'paidAmount', 'remainingAmount',
+          'paymentStatus', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'token', 'orderId', 'invoiceNumber', 'storeName', 'status',
+          'estimatedDoneAt', 'totalAmount', 'paidAmount', 'remainingAmount',
+          'paymentStatus', 'updatedAt'
+        ])
+        && d.token == tokenParam
+        && isValidId(d.orderId)
+        && d.invoiceNumber is string && d.invoiceNumber.size() >= 4 && d.invoiceNumber.size() <= 64
+        && d.storeName is string && d.storeName.size() >= 1 && d.storeName.size() <= 120
+        && d.status in ['Diterima', 'Dicuci', 'Dikeringkan', 'Disetrika', 'Siap Diambil', 'Selesai']
+        && d.estimatedDoneAt is string && d.estimatedDoneAt.size() >= 4 && d.estimatedDoneAt.size() <= 50
+        && d.totalAmount is number && d.totalAmount >= 0 && d.totalAmount <= 1000000000
+        && d.paidAmount is number && d.paidAmount >= 0 && d.paidAmount <= 1000000000
+        && d.remainingAmount is number && d.remainingAmount >= 0 && d.remainingAmount <= 1000000000
+        && d.paymentStatus in ['belum_bayar', 'dp', 'lunas']
+        && d.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Users (RBAC & Approval)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isOwnerOrAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isOwnerOrAdmin());
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().email == request.auth.token.email
+        && (
+          (isBootstrapOwner() && incoming().role == 'owner' && incoming().status == 'approved') ||
+          (!isBootstrapOwner() && incoming().role == 'pending' && incoming().status == 'pending')
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().updatedAt == request.time
+        && (
+          // Self profile sync (non-privilege fields only)
+          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])) ||
+          // Owner manages anyone except demoting bootstrap owner
+          (isOwner() && (existing().email != 'joyadihutabalian11@gmail.com' || (incoming().role == 'owner' && incoming().status == 'approved'))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'branchName', 'displayName', 'updatedAt'])) ||
+          // Admin manages non-owner staff
+          (isOwnerOrAdmin() && existing().role != 'owner' && incoming().role != 'owner'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'branchName', 'displayName', 'updatedAt']))
+        );
+
+      allow delete: if isOwner() && isValidId(userId) && userId != request.auth.uid && existing().email != 'joyadihutabalian11@gmail.com';
+    }
+
+    // 2. Store Settings
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isApprovedStaff();
+      allow list: if isApprovedStaff();
+      allow create, update: if isOwnerOrAdmin() && isValidId(settingId) && isValidSettings(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 3. Services
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId) && isApprovedStaff();
+      allow list: if isApprovedStaff();
+      allow create: if isOwnerOrAdmin() && isValidId(serviceId) && isValidService(incoming(), serviceId)
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isOwnerOrAdmin() && isValidId(serviceId) && isValidService(incoming(), serviceId)
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isOwnerOrAdmin() && isValidId(serviceId);
+    }
+
+    // 4. Customers (PII Protected)
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && isApprovedStaff();
+      allow list: if isApprovedStaff();
+      allow create: if (isOwnerOrAdmin() || isKasir()) && isValidId(customerId) && isValidCustomer(incoming(), customerId)
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwnerOrAdmin() || isKasir()) && isValidId(customerId) && isValidCustomer(incoming(), customerId)
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isOwnerOrAdmin() && isValidId(customerId);
+    }
+
+    // 5. Orders (Internal)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isApprovedStaff();
+      allow list: if isApprovedStaff();
+
+      allow create: if (isOwnerOrAdmin() || isKasir())
+        && isValidId(orderId)
+        && isValidOrder(incoming(), orderId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          exists(/databases/$(database)/documents/customers/$(incoming().customerId)) ||
+          existsAfter(/databases/$(database)/documents/customers/$(incoming().customerId))
+        );
+
+      allow update: if isApprovedStaff()
+        && isValidId(orderId)
+        && isValidOrder(incoming(), orderId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().invoiceNumber == existing().invoiceNumber
+        && incoming().publicToken == existing().publicToken
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Owner / Admin can correct any mutable field including terminal state
+          (isOwnerOrAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'paidAmount', 'remainingAmount', 'paymentStatus', 'paymentMethod',
+            'estimatedDoneAt', 'notes', 'conditionPhotoBase64', 'discountAmount', 'depositUsed', 'totalAmount', 'updatedAt'
+          ])) ||
+          // Tier 2: Kasir can update payment, notes, status (while not reversing Selesai)
+          (isKasir() && existing().status != 'Selesai' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'paidAmount', 'remainingAmount', 'paymentStatus', 'paymentMethod', 'estimatedDoneAt', 'notes', 'updatedAt'
+          ])) ||
+          // Tier 3: Produksi / Kurir can only update workflow status & notes (while not Selesai)
+          (isProduksiOrKurir() && existing().status != 'Selesai' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'notes', 'updatedAt'
+          ]))
+        );
+
+      allow delete: if isOwnerOrAdmin() && isValidId(orderId);
+    }
+
+    // 6. Public Order Status (Isolated, No PII, Get-Only by Random Token)
+    match /publicOrderStatus/{token} {
+      allow get: if isValidToken(token);
+      allow list: if false;
+      allow create, update: if isApprovedStaff()
+        && isValidToken(token)
+        && isValidPublicOrderStatus(incoming(), token)
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwnerOrAdmin() && isValidToken(token);
+    }
+  }
+}
