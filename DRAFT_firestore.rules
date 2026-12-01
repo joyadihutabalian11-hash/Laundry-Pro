@@ -19,62 +19,114 @@ service cloud.firestore {
     function isSignedIn() { return request.auth != null && request.auth.token.email_verified == true; }
     function isValidId(id) { return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
     function isValidToken(token) { return token is string && token.size() >= 16 && token.size() <= 64 && token.matches('^[a-zA-Z0-9]+$'); }
+    function authEmail() { return request.auth.token.email.lower(); }
 
-    function isBootstrapOwner() {
-      return isSignedIn() && request.auth.token.email == 'joyadihutabalian11@gmail.com';
+    // --- Tenant Master Gate Helpers ---
+    function tenantExists(tenantId) {
+      return exists(/databases/$(database)/documents/tenants/$(tenantId));
     }
 
-    function userDocExists() {
-      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
-    }
-
-    function userDoc() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-    }
-
-    function isApprovedStaff() {
-      return isBootstrapOwner() || (
-        isSignedIn() && userDocExists() &&
-        userDoc().status == 'approved' &&
-        userDoc().role in ['owner', 'admin', 'kasir', 'produksi', 'kurir']
+    function isTenantOwner(tenantId) {
+      return isSignedIn() && (
+        request.auth.uid == tenantId ||
+        (tenantExists(tenantId) && get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid)
       );
     }
 
-    function isOwner() {
-      return isBootstrapOwner() || (
-        isSignedIn() && userDocExists() &&
-        userDoc().status == 'approved' && userDoc().role == 'owner'
+    function memberExists(tenantId) {
+      return exists(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid));
+    }
+
+    function memberDoc(tenantId) {
+      return get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data;
+    }
+
+    function isApprovedTenantStaff(tenantId) {
+      return isTenantOwner(tenantId) || (
+        isSignedIn() && memberExists(tenantId) &&
+        memberDoc(tenantId).status == 'approved' &&
+        memberDoc(tenantId).role in ['owner', 'admin', 'kasir', 'produksi', 'kurir']
       );
     }
 
-    function isOwnerOrAdmin() {
-      return isBootstrapOwner() || (
-        isSignedIn() && userDocExists() &&
-        userDoc().status == 'approved' && userDoc().role in ['owner', 'admin']
+    function isTenantOwnerOrAdmin(tenantId) {
+      return isTenantOwner(tenantId) || (
+        isSignedIn() && memberExists(tenantId) &&
+        memberDoc(tenantId).status == 'approved' &&
+        memberDoc(tenantId).role in ['owner', 'admin']
       );
     }
 
-    function isKasir() {
-      return isSignedIn() && userDocExists() &&
-        userDoc().status == 'approved' && userDoc().role == 'kasir';
+    function isTenantKasir(tenantId) {
+      return isSignedIn() && memberExists(tenantId) &&
+        memberDoc(tenantId).status == 'approved' &&
+        memberDoc(tenantId).role == 'kasir';
     }
 
-    function isProduksiOrKurir() {
-      return isSignedIn() && userDocExists() &&
-        userDoc().status == 'approved' && userDoc().role in ['produksi', 'kurir'];
+    function isTenantProduksiOrKurir(tenantId) {
+      return isSignedIn() && memberExists(tenantId) &&
+        memberDoc(tenantId).status == 'approved' &&
+        memberDoc(tenantId).role in ['produksi', 'kurir'];
+    }
+
+    function hasValidInviteFor(tenantId, targetRole) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/invites/$(authEmail()))
+        && get(/databases/$(database)/documents/invites/$(authEmail())).data.tenantId == tenantId
+        && get(/databases/$(database)/documents/invites/$(authEmail())).data.role == targetRole;
     }
 
     // --- Entity Validation Helpers ---
     function isValidUserProfile(d, uidParam) {
+      return d.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'tenantId', 'role', 'status', 'branchName', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'tenantId', 'role', 'status', 'branchName', 'createdAt', 'updatedAt'])
+        && d.uid == uidParam
+        && d.email is string && d.email.size() >= 3 && d.email.size() <= 200
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120
+        && d.photoURL is string && d.photoURL.size() <= 500
+        && isValidId(d.tenantId)
+        && d.role in ['owner', 'admin', 'kasir', 'produksi', 'kurir']
+        && d.status in ['approved', 'suspended']
+        && d.branchName is string && d.branchName.size() <= 100
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidTenant(d, tenantIdParam) {
+      return d.keys().hasAll(['id', 'ownerUid', 'ownerEmail', 'name', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'ownerUid', 'ownerEmail', 'name', 'createdAt', 'updatedAt'])
+        && d.id == tenantIdParam
+        && isValidId(d.ownerUid)
+        && d.ownerEmail is string && d.ownerEmail.size() >= 3 && d.ownerEmail.size() <= 200
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidTenantMember(d, uidParam) {
       return d.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'role', 'status', 'branchName', 'createdAt', 'updatedAt'])
         && d.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'status', 'branchName', 'createdAt', 'updatedAt'])
         && d.uid == uidParam
         && d.email is string && d.email.size() >= 3 && d.email.size() <= 200
         && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120
         && d.photoURL is string && d.photoURL.size() <= 500
-        && d.role in ['owner', 'admin', 'kasir', 'produksi', 'kurir', 'pending']
-        && d.status in ['approved', 'pending', 'suspended']
+        && d.role in ['owner', 'admin', 'kasir', 'produksi', 'kurir']
+        && d.status in ['approved', 'suspended']
         && d.branchName is string && d.branchName.size() <= 100
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidInvite(d, emailParam) {
+      return d.keys().hasAll(['email', 'tenantId', 'ownerUid', 'role', 'branchName', 'storeName', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['email', 'tenantId', 'ownerUid', 'role', 'branchName', 'storeName', 'createdAt', 'updatedAt'])
+        && d.email == emailParam
+        && d.email is string && d.email.size() >= 3 && d.email.size() <= 200
+        && isValidId(d.tenantId)
+        && isValidId(d.ownerUid)
+        && d.role in ['admin', 'kasir', 'produksi', 'kurir']
+        && d.branchName is string && d.branchName.size() <= 100
+        && d.storeName is string && d.storeName.size() >= 1 && d.storeName.size() <= 120
         && d.createdAt is timestamp
         && d.updatedAt is timestamp;
     }
@@ -180,16 +232,17 @@ service cloud.firestore {
 
     function isValidPublicOrderStatus(d, tokenParam) {
       return d.keys().hasAll([
-          'token', 'orderId', 'invoiceNumber', 'storeName', 'status',
+          'token', 'tenantId', 'orderId', 'invoiceNumber', 'storeName', 'status',
           'estimatedDoneAt', 'totalAmount', 'paidAmount', 'remainingAmount',
           'paymentStatus', 'updatedAt'
         ])
         && d.keys().hasOnly([
-          'token', 'orderId', 'invoiceNumber', 'storeName', 'status',
+          'token', 'tenantId', 'orderId', 'invoiceNumber', 'storeName', 'status',
           'estimatedDoneAt', 'totalAmount', 'paidAmount', 'remainingAmount',
           'paymentStatus', 'updatedAt'
         ])
         && d.token == tokenParam
+        && isValidId(d.tenantId)
         && isValidId(d.orderId)
         && d.invoiceNumber is string && d.invoiceNumber.size() >= 4 && d.invoiceNumber.size() <= 64
         && d.storeName is string && d.storeName.size() >= 1 && d.storeName.size() <= 120
@@ -204,126 +257,207 @@ service cloud.firestore {
 
     // --- Collection Rules ---
 
-    // 1. Users (RBAC & Approval)
+    // 1. User Self-Profile (Strictly private per UID — no global user scraping)
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isOwnerOrAdmin());
-      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isOwnerOrAdmin());
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
 
       allow create: if isSignedIn()
         && isValidId(userId)
         && request.auth.uid == userId
         && isValidUserProfile(incoming(), userId)
+        && incoming().email.lower() == authEmail()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && incoming().email == request.auth.token.email
         && (
-          (isBootstrapOwner() && incoming().role == 'owner' && incoming().status == 'approved') ||
-          (!isBootstrapOwner() && incoming().role == 'pending' && incoming().status == 'pending')
+          // Setiap Gmail baru otomatis menjadi Owner di tenant miliknya sendiri (tenantId == uid)
+          (incoming().tenantId == userId && incoming().role == 'owner' && incoming().status == 'approved') ||
+          // Atau bergabung ke tenant lain sesuai undangan email resmi
+          (hasValidInviteFor(incoming().tenantId, incoming().role) && incoming().status == 'approved')
         );
 
       allow update: if isSignedIn()
         && isValidId(userId)
+        && request.auth.uid == userId
         && isValidUserProfile(incoming(), userId)
-        && incoming().createdAt == existing().createdAt
         && incoming().uid == existing().uid
         && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Self profile sync (non-privilege fields only)
-          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])) ||
-          // Owner manages anyone except demoting bootstrap owner
-          (isOwner() && (existing().email != 'joyadihutabalian11@gmail.com' || (incoming().role == 'owner' && incoming().status == 'approved'))
-            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'branchName', 'displayName', 'updatedAt'])) ||
-          // Admin manages non-owner staff
-          (isOwnerOrAdmin() && existing().role != 'owner' && incoming().role != 'owner'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'branchName', 'displayName', 'updatedAt']))
+          // Self display/photo sync
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']) ||
+          // Migrasi otomatis ke tenant milik sendiri (jika sebelumnya belum punya tenantId)
+          (incoming().tenantId == userId && incoming().role == 'owner' && incoming().status == 'approved'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['tenantId', 'role', 'status', 'displayName', 'photoURL', 'updatedAt'])) ||
+          // Terima undangan pindah ke tenant tim lain
+          (hasValidInviteFor(incoming().tenantId, incoming().role) && incoming().status == 'approved'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['tenantId', 'role', 'status', 'branchName', 'updatedAt']))
         );
 
-      allow delete: if isOwner() && isValidId(userId) && userId != request.auth.uid && existing().email != 'joyadihutabalian11@gmail.com';
-    }
-
-    // 2. Store Settings
-    match /settings/{settingId} {
-      allow get: if isValidId(settingId) && isApprovedStaff();
-      allow list: if isApprovedStaff();
-      allow create, update: if isOwnerOrAdmin() && isValidId(settingId) && isValidSettings(incoming()) && incoming().updatedAt == request.time;
       allow delete: if false;
     }
 
-    // 3. Services
-    match /services/{serviceId} {
-      allow get: if isValidId(serviceId) && isApprovedStaff();
-      allow list: if isApprovedStaff();
-      allow create: if isOwnerOrAdmin() && isValidId(serviceId) && isValidService(incoming(), serviceId)
-        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isOwnerOrAdmin() && isValidId(serviceId) && isValidService(incoming(), serviceId)
-        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
-      allow delete: if isOwnerOrAdmin() && isValidId(serviceId);
+    // 2. Staff Invites (keyed by lowercase Gmail)
+    match /invites/{inviteEmail} {
+      allow get: if isSignedIn() && (authEmail() == inviteEmail || (resource != null && isTenantOwnerOrAdmin(existing().tenantId)));
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      allow create, update: if isSignedIn()
+        && isValidInvite(incoming(), inviteEmail)
+        && isTenantOwnerOrAdmin(incoming().tenantId)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isSignedIn() && (authEmail() == inviteEmail || isTenantOwnerOrAdmin(existing().tenantId));
     }
 
-    // 4. Customers (PII Protected)
-    match /customers/{customerId} {
-      allow get: if isValidId(customerId) && isApprovedStaff();
-      allow list: if isApprovedStaff();
-      allow create: if (isOwnerOrAdmin() || isKasir()) && isValidId(customerId) && isValidCustomer(incoming(), customerId)
-        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if (isOwnerOrAdmin() || isKasir()) && isValidId(customerId) && isValidCustomer(incoming(), customerId)
-        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
-      allow delete: if isOwnerOrAdmin() && isValidId(customerId);
-    }
+    // 3. Isolated Tenants & Subcollections
+    match /tenants/{tenantId} {
+      allow get: if isValidId(tenantId) && isApprovedTenantStaff(tenantId);
+      allow list: if false;
 
-    // 5. Orders (Internal)
-    match /orders/{orderId} {
-      allow get: if isValidId(orderId) && isApprovedStaff();
-      allow list: if isApprovedStaff();
-
-      allow create: if (isOwnerOrAdmin() || isKasir())
-        && isValidId(orderId)
-        && isValidOrder(incoming(), orderId)
-        && incoming().createdByUid == request.auth.uid
+      allow create: if isSignedIn()
+        && isValidId(tenantId)
+        && tenantId == request.auth.uid
+        && isValidTenant(incoming(), tenantId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().ownerEmail.lower() == authEmail()
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (
-          exists(/databases/$(database)/documents/customers/$(incoming().customerId)) ||
-          existsAfter(/databases/$(database)/documents/customers/$(incoming().customerId))
-        );
+        && incoming().updatedAt == request.time;
 
-      allow update: if isApprovedStaff()
-        && isValidId(orderId)
-        && isValidOrder(incoming(), orderId)
+      allow update: if isTenantOwner(tenantId)
+        && isValidId(tenantId)
+        && isValidTenant(incoming(), tenantId)
+        && incoming().ownerUid == existing().ownerUid
         && incoming().createdAt == existing().createdAt
-        && incoming().createdByUid == existing().createdByUid
-        && incoming().invoiceNumber == existing().invoiceNumber
-        && incoming().publicToken == existing().publicToken
-        && incoming().updatedAt == request.time
-        && (
-          // Tier 1: Owner / Admin can correct any mutable field including terminal state
-          (isOwnerOrAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'paidAmount', 'remainingAmount', 'paymentStatus', 'paymentMethod',
-            'estimatedDoneAt', 'notes', 'conditionPhotoBase64', 'discountAmount', 'depositUsed', 'totalAmount', 'updatedAt'
-          ])) ||
-          // Tier 2: Kasir can update payment, notes, status (while not reversing Selesai)
-          (isKasir() && existing().status != 'Selesai' && incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'paidAmount', 'remainingAmount', 'paymentStatus', 'paymentMethod', 'estimatedDoneAt', 'notes', 'updatedAt'
-          ])) ||
-          // Tier 3: Produksi / Kurir can only update workflow status & notes (while not Selesai)
-          (isProduksiOrKurir() && existing().status != 'Selesai' && incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'notes', 'updatedAt'
-          ]))
-        );
+        && incoming().updatedAt == request.time;
 
-      allow delete: if isOwnerOrAdmin() && isValidId(orderId);
+      allow delete: if false;
+
+      // 3a. Tenant Members
+      match /members/{memberUid} {
+        allow get: if isValidId(tenantId) && isValidId(memberUid) && (request.auth.uid == memberUid || isApprovedTenantStaff(tenantId));
+        allow list: if isValidId(tenantId) && isApprovedTenantStaff(tenantId);
+
+        allow create: if isSignedIn()
+          && isValidId(tenantId)
+          && isValidId(memberUid)
+          && request.auth.uid == memberUid
+          && isValidTenantMember(incoming(), memberUid)
+          && incoming().email.lower() == authEmail()
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            (tenantId == memberUid && incoming().role == 'owner' && incoming().status == 'approved') ||
+            (hasValidInviteFor(tenantId, incoming().role) && incoming().status == 'approved')
+          );
+
+        allow update: if isValidId(tenantId)
+          && isValidId(memberUid)
+          && isValidTenantMember(incoming(), memberUid)
+          && incoming().uid == existing().uid
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (request.auth.uid == memberUid && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])) ||
+            (isTenantOwner(tenantId) && (memberUid != tenantId || (incoming().role == 'owner' && incoming().status == 'approved'))
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'branchName', 'displayName', 'updatedAt'])) ||
+            (isTenantOwnerOrAdmin(tenantId) && existing().role != 'owner' && incoming().role != 'owner'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'branchName', 'displayName', 'updatedAt']))
+          );
+
+        allow delete: if isTenantOwner(tenantId) && isValidId(memberUid) && memberUid != tenantId && memberUid != request.auth.uid;
+      }
+
+      // 3b. Tenant Store Settings
+      match /settings/{settingId} {
+        allow get: if isValidId(tenantId) && isValidId(settingId) && isApprovedTenantStaff(tenantId);
+        allow list: if isValidId(tenantId) && isApprovedTenantStaff(tenantId);
+        allow create, update: if isValidId(tenantId) && isValidId(settingId) && isTenantOwnerOrAdmin(tenantId)
+          && isValidSettings(incoming()) && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      // 3c. Tenant Services
+      match /services/{serviceId} {
+        allow get: if isValidId(tenantId) && isValidId(serviceId) && isApprovedTenantStaff(tenantId);
+        allow list: if isValidId(tenantId) && isApprovedTenantStaff(tenantId);
+        allow create: if isValidId(tenantId) && isValidId(serviceId) && isTenantOwnerOrAdmin(tenantId)
+          && isValidService(incoming(), serviceId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(tenantId) && isValidId(serviceId) && isTenantOwnerOrAdmin(tenantId)
+          && isValidService(incoming(), serviceId) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+        allow delete: if isValidId(tenantId) && isValidId(serviceId) && isTenantOwnerOrAdmin(tenantId);
+      }
+
+      // 3d. Tenant Customers (Isolated PII per tenant)
+      match /customers/{customerId} {
+        allow get: if isValidId(tenantId) && isValidId(customerId) && isApprovedTenantStaff(tenantId);
+        allow list: if isValidId(tenantId) && isApprovedTenantStaff(tenantId);
+        allow create: if isValidId(tenantId) && isValidId(customerId) && (isTenantOwnerOrAdmin(tenantId) || isTenantKasir(tenantId))
+          && isValidCustomer(incoming(), customerId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(tenantId) && isValidId(customerId) && (isTenantOwnerOrAdmin(tenantId) || isTenantKasir(tenantId))
+          && isValidCustomer(incoming(), customerId) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+        allow delete: if isValidId(tenantId) && isValidId(customerId) && isTenantOwnerOrAdmin(tenantId);
+      }
+
+      // 3e. Tenant Orders (Isolated per tenant)
+      match /orders/{orderId} {
+        allow get: if isValidId(tenantId) && isValidId(orderId) && isApprovedTenantStaff(tenantId);
+        allow list: if isValidId(tenantId) && isApprovedTenantStaff(tenantId);
+
+        allow create: if isValidId(tenantId)
+          && isValidId(orderId)
+          && (isTenantOwnerOrAdmin(tenantId) || isTenantKasir(tenantId))
+          && isValidOrder(incoming(), orderId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            exists(/databases/$(database)/documents/tenants/$(tenantId)/customers/$(incoming().customerId)) ||
+            existsAfter(/databases/$(database)/documents/tenants/$(tenantId)/customers/$(incoming().customerId))
+          );
+
+        allow update: if isValidId(tenantId)
+          && isValidId(orderId)
+          && isApprovedTenantStaff(tenantId)
+          && isValidOrder(incoming(), orderId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().invoiceNumber == existing().invoiceNumber
+          && incoming().publicToken == existing().publicToken
+          && incoming().updatedAt == request.time
+          && (
+            (isTenantOwnerOrAdmin(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'paidAmount', 'remainingAmount', 'paymentStatus', 'paymentMethod',
+              'estimatedDoneAt', 'notes', 'conditionPhotoBase64', 'discountAmount', 'depositUsed', 'totalAmount', 'updatedAt'
+            ])) ||
+            (isTenantKasir(tenantId) && existing().status != 'Selesai' && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'paidAmount', 'remainingAmount', 'paymentStatus', 'paymentMethod', 'estimatedDoneAt', 'notes', 'updatedAt'
+            ])) ||
+            (isTenantProduksiOrKurir(tenantId) && existing().status != 'Selesai' && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'notes', 'updatedAt'
+            ]))
+          );
+
+        allow delete: if isValidId(tenantId) && isValidId(orderId) && isTenantOwnerOrAdmin(tenantId);
+      }
     }
 
-    // 6. Public Order Status (Isolated, No PII, Get-Only by Random Token)
+    // 4. Public Order Status (Isolated, No PII, Get-Only by Random Token, Tenant-Guarded Writes)
     match /publicOrderStatus/{token} {
       allow get: if isValidToken(token);
       allow list: if false;
-      allow create, update: if isApprovedStaff()
-        && isValidToken(token)
+      allow create: if isValidToken(token)
         && isValidPublicOrderStatus(incoming(), token)
+        && isApprovedTenantStaff(incoming().tenantId)
         && incoming().updatedAt == request.time;
-      allow delete: if isOwnerOrAdmin() && isValidToken(token);
+      allow update: if isValidToken(token)
+        && isValidPublicOrderStatus(incoming(), token)
+        && isApprovedTenantStaff(existing().tenantId)
+        && incoming().tenantId == existing().tenantId
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidToken(token) && isTenantOwnerOrAdmin(existing().tenantId);
     }
   }
 }

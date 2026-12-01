@@ -22,7 +22,7 @@ import type { Customer, Order } from '@/lib/types';
 import { formatDateTimeWIB, formatRupiah, generateDocId } from '@/lib/format';
 
 export function CustomersView() {
-  const { profile, reportPendingSync } = useAuth();
+  const { profile, tenantId, reportPendingSync } = useAuth();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -51,8 +51,9 @@ export function CustomersView() {
   const canDelete = profile?.role === 'owner' || profile?.role === 'admin';
 
   useEffect(() => {
+    if (!tenantId) return;
     const q = query(
-      collection(db, 'customers'),
+      collection(db, 'tenants', tenantId, 'customers'),
       orderBy('updatedAt', 'desc'),
       limit(pageLimit)
     );
@@ -66,14 +67,14 @@ export function CustomersView() {
       },
       (err) => {
         setLoading(false);
-        handleFirestoreError(err, OperationType.LIST, 'customers');
+        handleFirestoreError(err, OperationType.LIST, `tenants/${tenantId}/customers`);
       }
     );
     return () => {
       reportPendingSync('customers', false);
       unsub();
     };
-  }, [pageLimit, reportPendingSync]);
+  }, [tenantId, pageLimit, reportPendingSync]);
 
   const openHistoryModal = (cust: Customer) => {
     setCustomerOrders([]);
@@ -82,9 +83,9 @@ export function CustomersView() {
   };
 
   useEffect(() => {
-    if (!historyCustomer) return;
+    if (!historyCustomer || !tenantId) return;
     const q = query(
-      collection(db, 'orders'),
+      collection(db, 'tenants', tenantId, 'orders'),
       where('customerId', '==', historyCustomer.id),
       limit(20)
     );
@@ -97,11 +98,11 @@ export function CustomersView() {
       },
       (err) => {
         setLoadingHistory(false);
-        handleFirestoreError(err, OperationType.LIST, 'orders');
+        handleFirestoreError(err, OperationType.LIST, `tenants/${tenantId}/orders`);
       }
     );
     return () => unsub();
-  }, [historyCustomer]);
+  }, [historyCustomer, tenantId]);
 
   const openCreate = () => {
     setEditing(null);
@@ -146,10 +147,11 @@ export function CustomersView() {
       return;
     }
 
+    if (!tenantId) return;
     setSaving(true);
     try {
       if (editing) {
-        await updateDoc(doc(db, 'customers', editing.id), {
+        await updateDoc(doc(db, 'tenants', tenantId, 'customers', editing.id), {
           name: trimmedName,
           phone: trimmedPhone,
           address: address.trim().slice(0, 300),
@@ -159,7 +161,7 @@ export function CustomersView() {
         });
       } else {
         const id = generateDocId('cust');
-        await setDoc(doc(db, 'customers', id), {
+        await setDoc(doc(db, 'tenants', tenantId, 'customers', id), {
           id,
           name: trimmedName,
           phone: trimmedPhone,
@@ -174,23 +176,31 @@ export function CustomersView() {
       }
       setModalOpen(false);
     } catch (err) {
-      handleFirestoreError(err, editing ? OperationType.UPDATE : OperationType.CREATE, 'customers');
+      handleFirestoreError(
+        err,
+        editing ? OperationType.UPDATE : OperationType.CREATE,
+        `tenants/${tenantId}/customers`
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !tenantId) return;
     setDeleting(true);
     try {
-      await deleteDoc(doc(db, 'customers', deleteTarget.id));
+      await deleteDoc(doc(db, 'tenants', tenantId, 'customers', deleteTarget.id));
       if (historyCustomer?.id === deleteTarget.id) {
         setHistoryCustomer(null);
       }
       setDeleteTarget(null);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `customers/${deleteTarget.id}`);
+      handleFirestoreError(
+        err,
+        OperationType.DELETE,
+        `tenants/${tenantId}/customers/${deleteTarget.id}`
+      );
     } finally {
       setDeleting(false);
     }

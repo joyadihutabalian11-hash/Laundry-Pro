@@ -2,24 +2,72 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Profil pengguna dan peran akses LaundryPro",
+      "description": "Profil pengguna dan referensi tenant toko terisolasi",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "maxLength": 200 },
         "displayName": { "type": "string", "maxLength": 120 },
         "photoURL": { "type": "string", "maxLength": 500 },
-        "role": { "type": "string", "enum": ["owner", "admin", "kasir", "produksi", "kurir", "pending"] },
-        "status": { "type": "string", "enum": ["approved", "pending", "suspended"] },
+        "tenantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["owner", "admin", "kasir", "produksi", "kurir"] },
+        "status": { "type": "string", "enum": ["approved", "suspended"] },
+        "branchName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "photoURL", "tenantId", "role", "status", "branchName", "createdAt", "updatedAt"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Workspace toko laundry terisolasi per pendaftaran Gmail atau organisasi",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerEmail": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "ownerEmail", "name", "createdAt", "updatedAt"]
+    },
+    "TenantMember": {
+      "title": "TenantMember",
+      "description": "Anggota tim/staf dalam satu tenant toko laundry",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["owner", "admin", "kasir", "produksi", "kurir"] },
+        "status": { "type": "string", "enum": ["approved", "suspended"] },
         "branchName": { "type": "string", "maxLength": 100 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "displayName", "photoURL", "role", "status", "branchName", "createdAt", "updatedAt"]
     },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Undangan email Gmail staf untuk bergabung ke tenant toko tertentu",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 200 },
+        "tenantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["admin", "kasir", "produksi", "kurir"] },
+        "branchName": { "type": "string", "maxLength": 100 },
+        "storeName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "tenantId", "ownerUid", "role", "branchName", "storeName", "createdAt", "updatedAt"]
+    },
     "StoreSettings": {
       "title": "StoreSettings",
-      "description": "Pengaturan identitas toko, cabang, catatan struk, dan gambar QRIS",
+      "description": "Pengaturan identitas toko, cabang, catatan struk, dan gambar QRIS milik tenant",
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
@@ -37,7 +85,7 @@
     },
     "LaundryService": {
       "title": "LaundryService",
-      "description": "Katalog layanan laundry kiloan, satuan, dan express",
+      "description": "Katalog layanan laundry kiloan, satuan, dan express per tenant",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -55,7 +103,7 @@
     },
     "Customer": {
       "title": "Customer",
-      "description": "Data pelanggan, poin member, dan ringkasan transaksi",
+      "description": "Data pelanggan dan poin member terisolasi di dalam tenant",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -73,7 +121,7 @@
     },
     "Order": {
       "title": "Order",
-      "description": "Order laundry internal lengkap dengan item, pembayaran, foto kondisi, dan status produksi",
+      "description": "Order laundry internal terisolasi per tenant",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -115,6 +163,7 @@
       "type": "object",
       "properties": {
         "token": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-zA-Z0-9]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "invoiceNumber": { "type": "string", "minLength": 4, "maxLength": 64 },
         "storeName": { "type": "string", "minLength": 1, "maxLength": 120 },
@@ -127,7 +176,7 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "token", "orderId", "invoiceNumber", "storeName", "status",
+        "token", "tenantId", "orderId", "invoiceNumber", "storeName", "status",
         "estimatedDoneAt", "totalAmount", "paidAmount", "remainingAmount",
         "paymentStatus", "updatedAt"
       ]
@@ -136,27 +185,39 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Profil pengguna LaundryPro dengan peran RBAC dan status persetujuan Owner"
+      "description": "Profil pengguna privat beserta tenantId aktif"
     },
-    "/settings/{settingId}": {
+    "/invites/{inviteEmail}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Undangan staf berbasis email Gmail menuju tenantId tertentu"
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Data induk workspace toko terisolasi"
+    },
+    "/tenants/{tenantId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/TenantMember" },
+      "description": "Daftar anggota dan peran staf di dalam tenant"
+    },
+    "/tenants/{tenantId}/settings/{settingId}": {
       "schema": { "$ref": "#/entities/StoreSettings" },
-      "description": "Pengaturan toko LaundryPro termasuk identitas cabang dan gambar QRIS"
+      "description": "Pengaturan toko dan QRIS milik tenant"
     },
-    "/services/{serviceId}": {
+    "/tenants/{tenantId}/services/{serviceId}": {
       "schema": { "$ref": "#/entities/LaundryService" },
-      "description": "Katalog layanan dan harga laundry"
+      "description": "Katalog layanan dan harga milik tenant"
     },
-    "/customers/{customerId}": {
+    "/tenants/{tenantId}/customers/{customerId}": {
       "schema": { "$ref": "#/entities/Customer" },
-      "description": "Data pelanggan dan poin member (terisolasi hanya untuk staf disetujui)"
+      "description": "Data pelanggan dan poin member terisolasi milik tenant"
     },
-    "/orders/{orderId}": {
+    "/tenants/{tenantId}/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Order laundry internal dengan rincian item, pembayaran, dan foto kondisi"
+      "description": "Order laundry internal terisolasi milik tenant"
     },
     "/publicOrderStatus/{token}": {
       "schema": { "$ref": "#/entities/PublicOrderStatus" },
-      "description": "Data status publik terpisah untuk halaman /cek/{token} tanpa PII"
+      "description": "Status order publik terpisah tanpa PII untuk halaman /cek/{token}"
     }
   }
 }

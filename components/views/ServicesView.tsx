@@ -83,7 +83,7 @@ const STANDARD_LAUNDRY_PACK: Array<Omit<LaundryService, 'id' | 'createdAt' | 'up
 ];
 
 export function ServicesView() {
-  const { profile, reportPendingSync } = useAuth();
+  const { profile, tenantId, reportPendingSync } = useAuth();
   const [services, setServices] = useState<LaundryService[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -109,8 +109,9 @@ export function ServicesView() {
   const canEdit = profile?.role === 'owner' || profile?.role === 'admin';
 
   useEffect(() => {
+    if (!tenantId) return;
     const q = query(
-      collection(db, 'services'),
+      collection(db, 'tenants', tenantId, 'services'),
       orderBy('name', 'asc'),
       limit(pageLimit)
     );
@@ -124,14 +125,14 @@ export function ServicesView() {
       },
       (err) => {
         setLoading(false);
-        handleFirestoreError(err, OperationType.LIST, 'services');
+        handleFirestoreError(err, OperationType.LIST, `tenants/${tenantId}/services`);
       }
     );
     return () => {
       reportPendingSync('services', false);
       unsub();
     };
-  }, [pageLimit, reportPendingSync]);
+  }, [tenantId, pageLimit, reportPendingSync]);
 
   const openCreateModal = () => {
     setEditing(null);
@@ -180,10 +181,11 @@ export function ServicesView() {
       return;
     }
 
+    if (!tenantId) return;
     setSaving(true);
     try {
       if (editing) {
-        const ref = doc(db, 'services', editing.id);
+        const ref = doc(db, 'tenants', tenantId, 'services', editing.id);
         await updateDoc(ref, {
           name: trimmedName,
           category,
@@ -196,7 +198,7 @@ export function ServicesView() {
         });
       } else {
         const id = generateDocId('svc');
-        const ref = doc(db, 'services', id);
+        const ref = doc(db, 'tenants', tenantId, 'services', id);
         await setDoc(ref, {
           id,
           name: trimmedName,
@@ -212,19 +214,24 @@ export function ServicesView() {
       }
       setModalOpen(false);
     } catch (err) {
-      handleFirestoreError(err, editing ? OperationType.UPDATE : OperationType.CREATE, 'services');
+      handleFirestoreError(
+        err,
+        editing ? OperationType.UPDATE : OperationType.CREATE,
+        `tenants/${tenantId}/services`
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const handleLoadStandardCatalog = async () => {
+    if (!tenantId) return;
     setSaving(true);
     try {
       const batch = writeBatch(db);
       for (const item of STANDARD_LAUNDRY_PACK) {
         const id = generateDocId('svc');
-        batch.set(doc(db, 'services', id), {
+        batch.set(doc(db, 'tenants', tenantId, 'services', id), {
           id,
           ...item,
           createdAt: serverTimestamp(),
@@ -233,20 +240,24 @@ export function ServicesView() {
       }
       await batch.commit();
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'services');
+      handleFirestoreError(err, OperationType.WRITE, `tenants/${tenantId}/services`);
     } finally {
       setSaving(false);
     }
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !tenantId) return;
     setDeleting(true);
     try {
-      await deleteDoc(doc(db, 'services', deleteTarget.id));
+      await deleteDoc(doc(db, 'tenants', tenantId, 'services', deleteTarget.id));
       setDeleteTarget(null);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `services/${deleteTarget.id}`);
+      handleFirestoreError(
+        err,
+        OperationType.DELETE,
+        `tenants/${tenantId}/services/${deleteTarget.id}`
+      );
     } finally {
       setDeleting(false);
     }

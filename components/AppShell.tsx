@@ -36,32 +36,43 @@ function ViewLoader() {
   );
 }
 
+function retryImport<T>(loader: () => Promise<T>): Promise<T> {
+  return loader().catch(
+    () =>
+      new Promise<T>((resolve, reject) => {
+        window.setTimeout(() => {
+          loader().then(resolve, reject);
+        }, 300);
+      })
+  );
+}
+
 const DashboardView = dynamic(
-  () => import('./views/DashboardView').then((m) => m.DashboardView),
+  () => retryImport(() => import('./views/DashboardView').then((m) => m.DashboardView)),
   { ssr: false, loading: () => <ViewLoader /> }
 );
 const KasirPOSView = dynamic(
-  () => import('./views/KasirPOSView').then((m) => m.KasirPOSView),
+  () => retryImport(() => import('./views/KasirPOSView').then((m) => m.KasirPOSView)),
   { ssr: false, loading: () => <ViewLoader /> }
 );
 const OrdersView = dynamic(
-  () => import('./views/OrdersView').then((m) => m.OrdersView),
+  () => retryImport(() => import('./views/OrdersView').then((m) => m.OrdersView)),
   { ssr: false, loading: () => <ViewLoader /> }
 );
 const CustomersView = dynamic(
-  () => import('./views/CustomersView').then((m) => m.CustomersView),
+  () => retryImport(() => import('./views/CustomersView').then((m) => m.CustomersView)),
   { ssr: false, loading: () => <ViewLoader /> }
 );
 const ServicesView = dynamic(
-  () => import('./views/ServicesView').then((m) => m.ServicesView),
+  () => retryImport(() => import('./views/ServicesView').then((m) => m.ServicesView)),
   { ssr: false, loading: () => <ViewLoader /> }
 );
 const UsersView = dynamic(
-  () => import('./views/UsersView').then((m) => m.UsersView),
+  () => retryImport(() => import('./views/UsersView').then((m) => m.UsersView)),
   { ssr: false, loading: () => <ViewLoader /> }
 );
 const SettingsView = dynamic(
-  () => import('./views/SettingsView').then((m) => m.SettingsView),
+  () => retryImport(() => import('./views/SettingsView').then((m) => m.SettingsView)),
   { ssr: false, loading: () => <ViewLoader /> }
 );
 
@@ -126,7 +137,16 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export function AppShell() {
-  const { profile, storeSettings, hasPendingSync, signOutUser } = useAuth();
+  const {
+    profile,
+    tenantId,
+    storeSettings,
+    pendingInvite,
+    hasPendingSync,
+    signOutUser,
+    acceptPendingInvite,
+    dismissPendingInvite,
+  } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const isOnline = useOnlineStatus();
 
@@ -135,8 +155,9 @@ export function AppShell() {
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannedQuery, setScannedQuery] = useState('');
+  const [inviteBusy, setInviteBusy] = useState(false);
 
-  const userRole: UserRole = profile?.role || 'pending';
+  const userRole: UserRole = profile?.role || 'kasir';
 
   const visibleNavItems = useMemo(
     () => NAV_ITEMS.filter((item) => item.roles.includes(userRole)),
@@ -152,6 +173,24 @@ export function AppShell() {
     setScannerOpen(false);
     setScannedQuery(code);
     setActiveTab('orders');
+  };
+
+  const handleAcceptInvite = async () => {
+    setInviteBusy(true);
+    try {
+      await acceptPendingInvite();
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const handleDismissInvite = async () => {
+    setInviteBusy(true);
+    try {
+      await dismissPendingInvite();
+    } finally {
+      setInviteBusy(false);
+    }
   };
 
   // Bottom bar displays up to 4 top destinations + Menu button if more exist
@@ -296,27 +335,60 @@ export function AppShell() {
 
         {/* Active Module Content */}
         <main className="no-print flex-1 min-w-0 p-4 sm:p-6 pb-24 md:pb-8">
-          {currentTab === 'dashboard' && (
-            <DashboardView
-              onNavigate={setActiveTab}
-              onOpenScanner={() => setScannerOpen(true)}
-            />
+          {pendingInvite && (
+            <div className="mb-5 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-700 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                  Undangan Bergabung ke Toko: {pendingInvite.storeName}
+                </p>
+                <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
+                  Anda diundang sebagai <strong>{ROLE_LABELS[pendingInvite.role]}</strong> ({pendingInvite.branchName}). Menerima undangan akan memindahkan sesi aktif Anda ke toko tersebut.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={inviteBusy}
+                  onClick={handleDismissInvite}
+                  className="rounded-xl border border-amber-300 dark:border-amber-700 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 cursor-pointer"
+                >
+                  Tolak
+                </button>
+                <button
+                  type="button"
+                  disabled={inviteBusy}
+                  onClick={handleAcceptInvite}
+                  className="lp-btn-3d rounded-xl bg-[#0B1E3B] px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+                >
+                  {inviteBusy ? 'Memproses...' : 'Gabung Tim Toko'}
+                </button>
+              </div>
+            </div>
           )}
-          {currentTab === 'kasir' && (
-            <KasirPOSView onOrderCreated={(ord) => setReceiptOrder(ord)} />
-          )}
-          {currentTab === 'orders' && (
-            <OrdersView
-              scannedQuery={scannedQuery}
-              onClearScannedQuery={() => setScannedQuery('')}
-              onOpenScanner={() => setScannerOpen(true)}
-              onPrintOrder={(ord) => setReceiptOrder(ord)}
-            />
-          )}
-          {currentTab === 'customers' && <CustomersView />}
-          {currentTab === 'services' && <ServicesView />}
-          {currentTab === 'users' && <UsersView />}
-          {currentTab === 'settings' && <SettingsView />}
+
+          <div key={tenantId || 'default'}>
+            {currentTab === 'dashboard' && (
+              <DashboardView
+                onNavigate={setActiveTab}
+                onOpenScanner={() => setScannerOpen(true)}
+              />
+            )}
+            {currentTab === 'kasir' && (
+              <KasirPOSView onOrderCreated={(ord) => setReceiptOrder(ord)} />
+            )}
+            {currentTab === 'orders' && (
+              <OrdersView
+                scannedQuery={scannedQuery}
+                onClearScannedQuery={() => setScannedQuery('')}
+                onOpenScanner={() => setScannerOpen(true)}
+                onPrintOrder={(ord) => setReceiptOrder(ord)}
+              />
+            )}
+            {currentTab === 'customers' && <CustomersView />}
+            {currentTab === 'services' && <ServicesView />}
+            {currentTab === 'users' && <UsersView />}
+            {currentTab === 'settings' && <SettingsView />}
+          </div>
         </main>
       </div>
 

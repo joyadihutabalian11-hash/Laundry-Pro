@@ -2,7 +2,6 @@
 
 import React from 'react';
 import {
-  Clock,
   LogOut,
   Moon,
   ShieldAlert,
@@ -13,7 +12,6 @@ import {
 import { useAuth } from './FirebaseAuthProvider';
 import { useTheme } from './ThemeProvider';
 import { PWAInstallButton } from './PWAInstallButton';
-import { BOOTSTRAP_OWNER_EMAIL } from '@/lib/types';
 
 function Washer3DIllustration() {
   return (
@@ -63,9 +61,8 @@ export function LoginScreen() {
   const { firebaseUser, profile, authError, signInWithGoogle, signOutUser } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
-  // Signed in but waiting Owner approval or suspended
-  if (firebaseUser && profile && profile.status !== 'approved') {
-    const isSuspended = profile.status === 'suspended';
+  // Signed in but suspended by store Owner/Admin
+  if (firebaseUser && profile && profile.status === 'suspended') {
     return (
       <div className="min-h-screen flex flex-col justify-between bg-[#F1F5F9] dark:bg-[#071122] p-4 sm:p-6">
         <header className="max-w-5xl w-full mx-auto flex items-center justify-between gap-4">
@@ -87,23 +84,15 @@ export function LoginScreen() {
 
         <main className="max-w-lg w-full mx-auto my-8">
           <div className="lp-card-3d rounded-3xl bg-white dark:bg-[#0E1B33] border border-slate-200 dark:border-slate-800 p-7 sm:p-8 text-center">
-            <div
-              className={`mx-auto w-14 h-14 rounded-2xl flex items-center justify-center ${
-                isSuspended
-                  ? 'bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400'
-                  : 'bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400'
-              }`}
-            >
-              {isSuspended ? <ShieldAlert className="w-7 h-7" /> : <Clock className="w-7 h-7" />}
+            <div className="mx-auto w-14 h-14 rounded-2xl flex items-center justify-center bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400">
+              <ShieldAlert className="w-7 h-7" />
             </div>
 
             <h1 className="mt-5 text-xl font-bold text-slate-900 dark:text-white">
-              {isSuspended ? 'Akses Akun Dinonaktifkan' : 'Menunggu Persetujuan Owner'}
+              Akses Akun Dinonaktifkan
             </h1>
             <p className="mt-2.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              {isSuspended
-                ? 'Akun Anda saat ini berstatus nonaktif. Hubungi Owner atau Admin toko laundry untuk mengaktifkan kembali akses Anda.'
-                : 'Akun Google Anda telah terdaftar dan sedang menunggu persetujuan serta penetapan peran oleh Owner.'}
+              Akses staf Anda pada workspace toko ini sedang dinonaktifkan. Hubungi Owner toko untuk mengaktifkan kembali atau masuk dengan akun Gmail lain.
             </p>
 
             <div className="mt-5 rounded-2xl bg-slate-50 dark:bg-[#081326] border border-slate-200 dark:border-slate-800 p-4 text-left text-xs space-y-1.5">
@@ -114,22 +103,12 @@ export function LoginScreen() {
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500 dark:text-slate-400">Email Google</span>
+                <span className="text-slate-500 dark:text-slate-400">Email Gmail</span>
                 <span className="font-mono text-slate-800 dark:text-slate-200 truncate">
                   {profile.email}
                 </span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500 dark:text-slate-400">Email Owner Utama</span>
-                <span className="font-mono text-[#9A7222] dark:text-[#E5B84B] truncate">
-                  {BOOTSTRAP_OWNER_EMAIL}
-                </span>
-              </div>
             </div>
-
-            <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">
-              Halaman ini diperbarui secara otomatis begitu Owner menyetujui akun Anda.
-            </p>
 
             <button
               type="button"
@@ -137,7 +116,7 @@ export function LoginScreen() {
               className="mt-6 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 py-2.5 px-4 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
-              Keluar dari Akun
+              Keluar &amp; Ganti Akun Gmail
             </button>
           </div>
         </main>
@@ -197,8 +176,8 @@ export function LoginScreen() {
                 <p className="mt-0.5 text-slate-300">Kiloan, Satuan &amp; Express</p>
               </div>
               <div>
-                <p className="font-semibold text-[#E5B84B]">Mode Offline</p>
-                <p className="mt-0.5 text-slate-300">Nota unik bebas bentrok</p>
+                <p className="font-semibold text-[#E5B84B]">Data Terisolasi</p>
+                <p className="mt-0.5 text-slate-300">Terpisah per akun Gmail</p>
               </div>
               <div>
                 <p className="font-semibold text-[#E5B84B]">Cek QR Publik</p>
@@ -215,11 +194,10 @@ export function LoginScreen() {
               </div>
 
               <h2 className="mt-5 text-2xl font-bold text-slate-900 dark:text-white">
-                Masuk ke Workspace
+                Masuk dengan Gmail
               </h2>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Gunakan akun Google Anda untuk mengakses dasbor sesuai peran (Owner, Admin, Kasir,
-                Petugas Produksi, atau Kurir).
+                Daftar dan masuk langsung menggunakan akun Google/Gmail Anda. Setiap pengguna baru otomatis mendapatkan workspace toko tersendiri yang terisolasi aman.
               </p>
 
               {authError && (
@@ -251,7 +229,7 @@ export function LoginScreen() {
                     d="M21.2 12.2c0-.6-.1-1.1-.2-2H12v3.9h5.5c-.3 1.3-1.1 2.4-2.2 3.1l3 2.5c1.8-1.6 2.9-4.1 2.9-7.5z"
                   />
                 </svg>
-                <span>Masuk dengan Google</span>
+                <span>Masuk / Daftar dengan Gmail</span>
               </button>
             </div>
 
@@ -259,11 +237,7 @@ export function LoginScreen() {
               <div className="flex items-start gap-2">
                 <Sparkles className="w-4 h-4 text-[#C89B3C] shrink-0 mt-0.5" />
                 <span>
-                  Owner pertama otomatis aktif untuk email{' '}
-                  <strong className="font-mono text-slate-700 dark:text-slate-200">
-                    {BOOTSTRAP_OWNER_EMAIL}
-                  </strong>
-                  . Pengguna baru lainnya menunggu persetujuan Owner.
+                  Data pelanggan, order, layanan, dan pengaturan toko dipisahkan otomatis per akun di Firestore sehingga aman dan tidak pernah tercampur. Anda juga bisa mengundang staf (Admin, Kasir, Produksi, Kurir) ke toko Anda.
                 </span>
               </div>
             </div>

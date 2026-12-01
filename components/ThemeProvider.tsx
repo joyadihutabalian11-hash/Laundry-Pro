@@ -28,7 +28,34 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setThemeState(initial);
       document.documentElement.classList.toggle('dark', initial === 'dark');
     });
-    return () => window.cancelAnimationFrame(id);
+
+    let reloaded = false;
+    const hadController =
+      typeof navigator !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      Boolean(navigator.serviceWorker.controller);
+
+    const handleControllerChange = () => {
+      if (hadController && !reloaded) {
+        reloaded = true;
+        window.location.reload();
+      }
+    };
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+      navigator.serviceWorker
+        .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+        .then((reg) => reg.update().catch(() => undefined))
+        .catch((err) => console.warn('Service worker registration failed:', err));
+    }
+
+    return () => {
+      window.cancelAnimationFrame(id);
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+      }
+    };
   }, []);
 
   const setTheme = (next: Theme) => {

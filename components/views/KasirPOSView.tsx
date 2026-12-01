@@ -52,7 +52,7 @@ interface KasirPOSViewProps {
 }
 
 export function KasirPOSView({ onOrderCreated }: KasirPOSViewProps) {
-  const { profile, storeSettings, reportPendingSync } = useAuth();
+  const { profile, tenantId, storeSettings, reportPendingSync } = useAuth();
   const isOnline = useOnlineStatus();
 
   const [services, setServices] = useState<LaundryService[]>([]);
@@ -88,8 +88,17 @@ export function KasirPOSView({ onOrderCreated }: KasirPOSViewProps) {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    const svcQ = query(collection(db, 'services'), orderBy('name', 'asc'), limit(80));
-    const custQ = query(collection(db, 'customers'), orderBy('updatedAt', 'desc'), limit(80));
+    if (!tenantId) return;
+    const svcQ = query(
+      collection(db, 'tenants', tenantId, 'services'),
+      orderBy('name', 'asc'),
+      limit(80)
+    );
+    const custQ = query(
+      collection(db, 'tenants', tenantId, 'customers'),
+      orderBy('updatedAt', 'desc'),
+      limit(80)
+    );
 
     const unsubSvc = onSnapshot(
       svcQ,
@@ -101,7 +110,7 @@ export function KasirPOSView({ onOrderCreated }: KasirPOSViewProps) {
       },
       (err) => {
         setLoadingData(false);
-        handleFirestoreError(err, OperationType.LIST, 'services');
+        handleFirestoreError(err, OperationType.LIST, `tenants/${tenantId}/services`);
       }
     );
 
@@ -112,7 +121,7 @@ export function KasirPOSView({ onOrderCreated }: KasirPOSViewProps) {
         reportPendingSync('pos_customers', snap.metadata.hasPendingWrites);
         setCustomers(snap.docs.map((d) => d.data() as Customer));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'customers')
+      (err) => handleFirestoreError(err, OperationType.LIST, `tenants/${tenantId}/customers`)
     );
 
     return () => {
@@ -121,7 +130,7 @@ export function KasirPOSView({ onOrderCreated }: KasirPOSViewProps) {
       unsubSvc();
       unsubCust();
     };
-  }, [reportPendingSync]);
+  }, [tenantId, reportPendingSync]);
 
   const syncEstimatedFromCart = (nextCart: OrderItem[]) => {
     if (estimatedTouched || nextCart.length === 0) return;
@@ -231,6 +240,11 @@ export function KasirPOSView({ onOrderCreated }: KasirPOSViewProps) {
       return;
     }
 
+    if (!tenantId) {
+      setErrorMsg('Workspace toko belum siap.');
+      return;
+    }
+
     const id = generateDocId('cust');
     const newCust: Customer = {
       id,
@@ -247,7 +261,7 @@ export function KasirPOSView({ onOrderCreated }: KasirPOSViewProps) {
 
     try {
       const batch = writeBatch(db);
-      batch.set(doc(db, 'customers', id), {
+      batch.set(doc(db, 'tenants', tenantId, 'customers', id), {
         ...newCust,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -265,7 +279,7 @@ export function KasirPOSView({ onOrderCreated }: KasirPOSViewProps) {
       setNewCustPhone('');
       setNewCustAddress('');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `customers/${id}`);
+      handleFirestoreError(err, OperationType.CREATE, `tenants/${tenantId}/customers/${id}`);
     }
   };
 
@@ -285,8 +299,8 @@ export function KasirPOSView({ onOrderCreated }: KasirPOSViewProps) {
       setErrorMsg('Masukkan nominal DP lebih dari Rp 0 atau pilih Bayar Nanti.');
       return;
     }
-    if (!profile) {
-      setErrorMsg('Sesi kasir tidak valid.');
+    if (!profile || !tenantId) {
+      setErrorMsg('Sesi kasir atau workspace toko tidak valid.');
       return;
     }
 
@@ -328,6 +342,7 @@ export function KasirPOSView({ onOrderCreated }: KasirPOSViewProps) {
 
       const publicPayload = {
         token: publicToken,
+        tenantId,
         orderId,
         invoiceNumber,
         storeName: (storeSettings.name || 'LaundryPro').slice(0, 120),
@@ -342,9 +357,9 @@ export function KasirPOSView({ onOrderCreated }: KasirPOSViewProps) {
 
       const earnedPoints = Math.floor(totals.totalAmount / 10_000);
       const batch = writeBatch(db);
-      batch.set(doc(db, 'orders', orderId), orderPayload);
+      batch.set(doc(db, 'tenants', tenantId, 'orders', orderId), orderPayload);
       batch.set(doc(db, 'publicOrderStatus', publicToken), publicPayload);
-      batch.update(doc(db, 'customers', selectedCustomer.id), {
+      batch.update(doc(db, 'tenants', tenantId, 'customers', selectedCustomer.id), {
         memberPoints: increment(earnedPoints),
         totalOrders: increment(1),
         totalSpent: increment(totals.totalAmount),
@@ -388,7 +403,7 @@ export function KasirPOSView({ onOrderCreated }: KasirPOSViewProps) {
       );
       onOrderCreated(previewOrder);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'orders');
+      handleFirestoreError(err, OperationType.WRITE, `tenants/${tenantId}/orders`);
     } finally {
       setSubmitting(false);
     }

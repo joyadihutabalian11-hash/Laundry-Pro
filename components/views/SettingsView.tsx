@@ -4,16 +4,31 @@ import React, { useState } from 'react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { CheckCircle2, ImagePlus, QrCode, Save, Store } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '@/lib/firebase';
-import { useAuth, DEFAULT_STORE_SETTINGS } from '@/components/FirebaseAuthProvider';
+import { useAuth } from '@/components/FirebaseAuthProvider';
 import { compressImageToBase64 } from '@/lib/format';
 
 export function SettingsView() {
-  const { storeSettings } = useAuth();
-  const formKey = `${storeSettings.name}|${storeSettings.branchName}|${storeSettings.phone}|${storeSettings.address}|${storeSettings.qrisImageBase64.length}|${storeSettings.logoBase64.length}`;
-  return <SettingsForm key={formKey} storeSettings={storeSettings} />;
+  const { tenantId, profile, storeSettings } = useAuth();
+  const formKey = `${tenantId || ''}|${storeSettings.name}|${storeSettings.branchName}|${storeSettings.phone}|${storeSettings.address}|${storeSettings.qrisImageBase64.length}|${storeSettings.logoBase64.length}`;
+  return (
+    <SettingsForm
+      key={formKey}
+      tenantId={tenantId}
+      fallbackEmail={profile?.email || ''}
+      storeSettings={storeSettings}
+    />
+  );
 }
 
-function SettingsForm({ storeSettings }: { storeSettings: ReturnType<typeof useAuth>['storeSettings'] }) {
+function SettingsForm({
+  tenantId,
+  fallbackEmail,
+  storeSettings,
+}: {
+  tenantId: string | null;
+  fallbackEmail: string;
+  storeSettings: ReturnType<typeof useAuth>['storeSettings'];
+}) {
   const [name, setName] = useState(storeSettings.name);
   const [tagline, setTagline] = useState(storeSettings.tagline);
   const [branchName, setBranchName] = useState(storeSettings.branchName);
@@ -59,10 +74,14 @@ function SettingsForm({ storeSettings }: { storeSettings: ReturnType<typeof useA
       setErrorMsg('Nama toko wajib diisi.');
       return;
     }
+    if (!tenantId) {
+      setErrorMsg('Workspace toko belum siap.');
+      return;
+    }
 
     setSaving(true);
     try {
-      await setDoc(doc(db, 'settings', 'store_default'), {
+      await setDoc(doc(db, 'tenants', tenantId, 'settings', 'store_default'), {
         name: name.trim().slice(0, 120),
         tagline: tagline.trim().slice(0, 160),
         branchName: branchName.trim().slice(0, 100),
@@ -71,12 +90,16 @@ function SettingsForm({ storeSettings }: { storeSettings: ReturnType<typeof useA
         receiptFooter: receiptFooter.trim().slice(0, 500),
         logoBase64,
         qrisImageBase64,
-        ownerEmail: storeSettings.ownerEmail || DEFAULT_STORE_SETTINGS.ownerEmail,
+        ownerEmail: (storeSettings.ownerEmail || fallbackEmail).slice(0, 200),
         updatedAt: serverTimestamp(),
       });
       setSavedMsg('Pengaturan toko dan QRIS berhasil disimpan.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'settings/store_default');
+      handleFirestoreError(
+        err,
+        OperationType.WRITE,
+        `tenants/${tenantId}/settings/store_default`
+      );
     } finally {
       setSaving(false);
     }

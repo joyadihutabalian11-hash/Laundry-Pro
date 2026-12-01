@@ -12,12 +12,6 @@ export function useOnlineStatus() {
     window.addEventListener('online', updateOnline);
     window.addEventListener('offline', updateOnline);
 
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker
-        .register('/sw.js', { scope: '/' })
-        .catch((err) => console.warn('Service worker registration failed:', err));
-    }
-
     return () => {
       window.removeEventListener('online', updateOnline);
       window.removeEventListener('offline', updateOnline);

@@ -1,5 +1,6 @@
-export type UserRole = 'owner' | 'admin' | 'kasir' | 'produksi' | 'kurir' | 'pending';
-export type UserStatus = 'approved' | 'pending' | 'suspended';
+export type UserRole = 'owner' | 'admin' | 'kasir' | 'produksi' | 'kurir';
+export type InviteRole = 'admin' | 'kasir' | 'produksi' | 'kurir';
+export type UserStatus = 'approved' | 'suspended';
 
 export type ServiceCategory = 'kiloan' | 'satuan' | 'express';
 export type ServiceUnit = 'kg' | 'pcs' | 'paket';
@@ -32,7 +33,6 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   kasir: 'Kasir',
   produksi: 'Petugas Produksi',
   kurir: 'Kurir',
-  pending: 'Menunggu Persetujuan',
 };
 
 export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
@@ -53,9 +53,42 @@ export interface UserProfile {
   email: string;
   displayName: string;
   photoURL: string;
+  tenantId: string;
   role: UserRole;
   status: UserStatus;
   branchName: string;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface Tenant {
+  id: string;
+  ownerUid: string;
+  ownerEmail: string;
+  name: string;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface TenantMember {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL: string;
+  role: UserRole;
+  status: UserStatus;
+  branchName: string;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface StaffInvite {
+  email: string;
+  tenantId: string;
+  ownerUid: string;
+  role: InviteRole;
+  branchName: string;
+  storeName: string;
   createdAt: unknown;
   updatedAt: unknown;
 }
@@ -138,6 +171,7 @@ export interface Order {
 
 export interface PublicOrderStatus {
   token: string;
+  tenantId: string;
   orderId: string;
   invoiceNumber: string;
   storeName: string;

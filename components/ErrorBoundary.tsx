@@ -27,13 +27,21 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       let friendlyMsg = this.state.errorMessage;
-      try {
-        const parsed = JSON.parse(this.state.errorMessage);
-        if (parsed && parsed.error) {
-          friendlyMsg = `Akses data ditolak atau gagal (${parsed.operationType} pada ${parsed.path || 'sistem'}): ${parsed.error}`;
+      if (
+        friendlyMsg.includes('ChunkLoadError') ||
+        friendlyMsg.includes('Loading chunk')
+      ) {
+        friendlyMsg =
+          'Versi aplikasi telah diperbarui di server. Klik tombol di bawah untuk memuat ulang modul terbaru.';
+      } else {
+        try {
+          const parsed = JSON.parse(this.state.errorMessage);
+          if (parsed && parsed.error) {
+            friendlyMsg = `Akses data ditolak atau gagal (${parsed.operationType} pada ${parsed.path || 'sistem'}): ${parsed.error}`;
+          }
+        } catch {
+          // non-json error message
         }
-      } catch {
-        // non-json error message
       }
 
       return (
@@ -49,7 +57,17 @@ export class ErrorBoundary extends React.Component<
               {friendlyMsg}
             </p>
             <button
-              onClick={() => window.location.reload()}
+              onClick={async () => {
+                try {
+                  if ('caches' in window) {
+                    const keys = await caches.keys();
+                    await Promise.all(keys.map((k) => caches.delete(k)));
+                  }
+                } catch {
+                  // ignore
+                }
+                window.location.reload();
+              }}
               className="mt-5 w-full flex items-center justify-center gap-2 rounded-xl bg-[#0B1E3B] hover:bg-[#13315C] text-white py-2.5 px-4 text-sm font-semibold transition-colors cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />

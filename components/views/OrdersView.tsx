@@ -49,7 +49,7 @@ export function OrdersView({
   onOpenScanner,
   onPrintOrder,
 }: OrdersViewProps) {
-  const { profile, storeSettings, reportPendingSync } = useAuth();
+  const { profile, tenantId, storeSettings, reportPendingSync } = useAuth();
   const isOnline = useOnlineStatus();
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -70,8 +70,9 @@ export function OrdersView({
   const canDelete = role === 'owner' || role === 'admin';
 
   useEffect(() => {
+    if (!tenantId) return;
     const q = query(
-      collection(db, 'orders'),
+      collection(db, 'tenants', tenantId, 'orders'),
       orderBy('createdAt', 'desc'),
       limit(pageLimit)
     );
@@ -91,14 +92,14 @@ export function OrdersView({
       },
       (err) => {
         setLoading(false);
-        handleFirestoreError(err, OperationType.LIST, 'orders');
+        handleFirestoreError(err, OperationType.LIST, `tenants/${tenantId}/orders`);
       }
     );
     return () => {
       reportPendingSync('orders_list', false);
       unsub();
     };
-  }, [pageLimit, reportPendingSync]);
+  }, [tenantId, pageLimit, reportPendingSync]);
 
   // Auto-open order if scanned via QR or Barcode
   useEffect(() => {
@@ -128,11 +129,12 @@ export function OrdersView({
   };
 
   const handleStatusUpdate = async (order: Order, nextStatus: OrderStatus) => {
+    if (!tenantId) return;
     if (order.status === 'Selesai' && !canDelete) return;
     setUpdating(true);
     try {
       const batch = writeBatch(db);
-      batch.update(doc(db, 'orders', order.id), {
+      batch.update(doc(db, 'tenants', tenantId, 'orders', order.id), {
         status: nextStatus,
         updatedAt: serverTimestamp(),
       });
@@ -140,6 +142,7 @@ export function OrdersView({
         doc(db, 'publicOrderStatus', order.publicToken),
         {
           token: order.publicToken,
+          tenantId,
           orderId: order.id,
           invoiceNumber: order.invoiceNumber,
           storeName: (storeSettings.name || 'LaundryPro').slice(0, 120),
@@ -160,13 +163,18 @@ export function OrdersView({
         batch.commit().catch((err) => console.error('Offline status sync error:', err));
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
+      handleFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `tenants/${tenantId}/orders/${order.id}`
+      );
     } finally {
       setUpdating(false);
     }
   };
 
   const handleAddPayment = async (order: Order) => {
+    if (!tenantId) return;
     const addAmt = Math.max(0, Number(payInput) || 0);
     if (addAmt <= 0) return;
     setUpdating(true);
@@ -177,7 +185,7 @@ export function OrdersView({
         newRemaining === 0 ? 'lunas' : newPaid > 0 ? 'dp' : 'belum_bayar';
 
       const batch = writeBatch(db);
-      batch.update(doc(db, 'orders', order.id), {
+      batch.update(doc(db, 'tenants', tenantId, 'orders', order.id), {
         paidAmount: newPaid,
         remainingAmount: newRemaining,
         paymentStatus: newPaymentStatus,
@@ -188,6 +196,7 @@ export function OrdersView({
         doc(db, 'publicOrderStatus', order.publicToken),
         {
           token: order.publicToken,
+          tenantId,
           orderId: order.id,
           invoiceNumber: order.invoiceNumber,
           storeName: (storeSettings.name || 'LaundryPro').slice(0, 120),
@@ -209,24 +218,32 @@ export function OrdersView({
       }
       setPayInput(String(newRemaining));
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
+      handleFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `tenants/${tenantId}/orders/${order.id}`
+      );
     } finally {
       setUpdating(false);
     }
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !tenantId) return;
     setDeleting(true);
     try {
-      await deleteDoc(doc(db, 'orders', deleteTarget.id));
+      await deleteDoc(doc(db, 'tenants', tenantId, 'orders', deleteTarget.id));
       await deleteDoc(doc(db, 'publicOrderStatus', deleteTarget.publicToken));
       if (selectedOrder?.id === deleteTarget.id) {
         setSelectedOrder(null);
       }
       setDeleteTarget(null);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `orders/${deleteTarget.id}`);
+      handleFirestoreError(
+        err,
+        OperationType.DELETE,
+        `tenants/${tenantId}/orders/${deleteTarget.id}`
+      );
     } finally {
       setDeleting(false);
     }

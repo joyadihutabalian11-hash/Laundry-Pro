@@ -36,15 +36,16 @@ interface DashboardViewProps {
 }
 
 export function DashboardView({ onNavigate, onOpenScanner }: DashboardViewProps) {
-  const { profile, storeSettings, reportPendingSync } = useAuth();
+  const { profile, tenantId, storeSettings, reportPendingSync } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [hoveredDay, setHoveredDay] = useState<string | null>(null);
   const [nowTs] = useState(() => Date.now());
 
   useEffect(() => {
+    if (!tenantId) return;
     const q = query(
-      collection(db, 'orders'),
+      collection(db, 'tenants', tenantId, 'orders'),
       orderBy('createdAt', 'desc'),
       limit(150)
     );
@@ -59,14 +60,14 @@ export function DashboardView({ onNavigate, onOpenScanner }: DashboardViewProps)
       },
       (err) => {
         setLoading(false);
-        handleFirestoreError(err, OperationType.LIST, 'orders');
+        handleFirestoreError(err, OperationType.LIST, `tenants/${tenantId}/orders`);
       }
     );
     return () => {
       reportPendingSync('dashboard_orders', false);
       unsub();
     };
-  }, [reportPendingSync]);
+  }, [tenantId, reportPendingSync]);
 
   const metrics = useMemo(() => {
     const todayDate = new Date(nowTs);
