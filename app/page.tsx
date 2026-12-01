@@ -23,7 +23,7 @@ export default function HomePage() {
     );
   }
 
-  if (!firebaseUser || !profile || profile.status !== 'approved') {
+  if (!firebaseUser || !profile || !profile.tenantId || profile.status !== 'approved') {
     return <LoginScreen />;
   }
 

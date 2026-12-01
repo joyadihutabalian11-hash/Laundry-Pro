@@ -1,4 +1,4 @@
-const CACHE_NAME = 'laundrypro-shell-v3';
+const CACHE_NAME = 'laundrypro-shell-v4';
 const APP_SHELL_URLS = [
   '/manifest.webmanifest',
   '/icon.svg',

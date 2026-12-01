@@ -280,19 +280,40 @@ service cloud.firestore {
         && isValidId(userId)
         && request.auth.uid == userId
         && isValidUserProfile(incoming(), userId)
-        && incoming().uid == existing().uid
-        && incoming().email == existing().email
-        && incoming().createdAt == existing().createdAt
+        && incoming().email.lower() == authEmail()
         && incoming().updatedAt == request.time
         && (
-          // Self display/photo sync
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']) ||
-          // Migrasi otomatis ke tenant milik sendiri (jika sebelumnya belum punya tenantId)
-          (incoming().tenantId == userId && incoming().role == 'owner' && incoming().status == 'approved'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['tenantId', 'role', 'status', 'displayName', 'photoURL', 'updatedAt'])) ||
-          // Terima undangan pindah ke tenant tim lain
-          (hasValidInviteFor(incoming().tenantId, incoming().role) && incoming().status == 'approved'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['tenantId', 'role', 'status', 'branchName', 'updatedAt']))
+          // Update normal untuk dokumen yang sudah memiliki tenantId valid
+          (
+            'tenantId' in existing()
+            && existing().tenantId is string
+            && existing().tenantId != ''
+            && incoming().uid == existing().uid
+            && incoming().email == existing().email
+            && incoming().createdAt == existing().createdAt
+            && (
+              // Self display/photo sync
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']) ||
+              // Terima undangan pindah ke tenant tim lain
+              (hasValidInviteFor(incoming().tenantId, incoming().role) && incoming().status == 'approved'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['tenantId', 'role', 'status', 'branchName', 'updatedAt'])) ||
+              // Kembali ke workspace pribadi jika sudah dikeluarkan dari tenant tim lain
+              (existing().tenantId != userId
+                && incoming().tenantId == userId
+                && incoming().role == 'owner'
+                && incoming().status == 'approved'
+                && !exists(/databases/$(database)/documents/tenants/$(existing().tenantId)/members/$(userId))
+                && incoming().diff(existing()).affectedKeys().hasOnly(['tenantId', 'role', 'status', 'displayName', 'photoURL', 'branchName', 'updatedAt']))
+            )
+          ) ||
+          // Migrasi otomatis akun lama (Stage 1) yang belum memiliki tenantId ke workspace pribadi milik sendiri
+          (
+            (!('tenantId' in existing()) || !(existing().tenantId is string) || existing().tenantId == '')
+            && incoming().tenantId == userId
+            && incoming().role == 'owner'
+            && incoming().status == 'approved'
+            && ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) ? incoming().createdAt == request.time : incoming().createdAt == existing().createdAt)
+          )
         );
 
       allow delete: if false;
@@ -336,7 +357,7 @@ service cloud.firestore {
 
       // 3a. Tenant Members
       match /members/{memberUid} {
-        allow get: if isValidId(tenantId) && isValidId(memberUid) && (request.auth.uid == memberUid || isApprovedTenantStaff(tenantId));
+        allow get: if isSignedIn() && isValidId(tenantId) && isValidId(memberUid) && (request.auth.uid == memberUid || isApprovedTenantStaff(tenantId));
         allow list: if isValidId(tenantId) && isApprovedTenantStaff(tenantId);
 
         allow create: if isSignedIn()

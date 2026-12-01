@@ -1,16 +1,33 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   onSnapshot,
   serverTimestamp,
   setDoc,
-  updateDoc,
   writeBatch,
+  type DocumentReference,
+  type DocumentSnapshot,
 } from 'firebase/firestore';
 import {
   auth,
@@ -47,10 +64,15 @@ interface AuthContextValue {
   storeSettings: StoreSettings;
   pendingInvite: StaffInvite | null;
   authLoading: boolean;
+  signingIn: boolean;
+  workspaceLoading: boolean;
   authError: string | null;
+  authErrorCode: string | null;
   hasPendingSync: boolean;
   reportPendingSync: (key: string, pending: boolean) => void;
   signInWithGoogle: () => Promise<void>;
+  signInWithGoogleRedirect: () => Promise<void>;
+  retryWorkspaceSetup: () => Promise<void>;
   signOutUser: () => Promise<void>;
   acceptPendingInvite: () => Promise<void>;
   dismissPendingInvite: () => Promise<void>;
@@ -63,23 +85,169 @@ const AuthContext = createContext<AuthContextValue>({
   storeSettings: { ...DEFAULT_STORE_SETTINGS, updatedAt: null },
   pendingInvite: null,
   authLoading: true,
+  signingIn: false,
+  workspaceLoading: false,
   authError: null,
+  authErrorCode: null,
   hasPendingSync: false,
   reportPendingSync: () => {},
   signInWithGoogle: async () => {},
+  signInWithGoogleRedirect: async () => {},
+  retryWorkspaceSetup: async () => {},
   signOutUser: async () => {},
   acceptPendingInvite: async () => {},
   dismissPendingInvite: async () => {},
 });
 
+function resolveUserEmail(user: User): string {
+  const direct = (user.email || '').trim();
+  if (direct) return direct;
+  const fromProvider = user.providerData?.find((p) => p.email)?.email || '';
+  return fromProvider.trim();
+}
+
 function buildSafeDisplayName(user: User): string {
-  const raw = user.displayName || user.email?.split('@')[0] || 'Pemilik Toko';
+  const email = resolveUserEmail(user);
+  const raw = user.displayName || email.split('@')[0] || 'Pemilik Toko';
   return raw.trim().slice(0, 120) || 'Pemilik Toko';
 }
 
 function buildPersonalStoreName(user: User): string {
-  const base = user.displayName?.trim() || user.email?.split('@')[0] || 'LaundryPro';
+  const email = resolveUserEmail(user);
+  const base = user.displayName?.trim() || email.split('@')[0] || 'LaundryPro';
   return `Laundry ${base}`.slice(0, 120);
+}
+
+function isFirestoreTimestamp(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { toMillis?: unknown }).toMillis === 'function'
+  );
+}
+
+async function getDocFresh(ref: DocumentReference): Promise<DocumentSnapshot> {
+  try {
+    return await getDocFromServer(ref);
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code || '';
+    const msg = err instanceof Error ? err.message.toLowerCase() : '';
+    if (
+      code === 'unavailable' ||
+      code === 'failed-precondition' ||
+      msg.includes('offline') ||
+      msg.includes('unavailable')
+    ) {
+      return await getDoc(ref);
+    }
+    throw err;
+  }
+}
+
+function formatFirebaseAuthError(err: unknown): { code: string; message: string } {
+  const code = (err as { code?: string })?.code || 'auth/unknown';
+  const rawMessage = err instanceof Error ? err.message : String(err || '');
+  const hostname =
+    typeof window !== 'undefined' ? window.location.hostname : 'domain-aplikasi';
+
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+      return {
+        code,
+        message:
+          'Jendela login Google ditutup sebelum proses masuk selesai. Klik tombol masuk lagi untuk melanjutkan.',
+      };
+    case 'auth/cancelled-popup-request':
+      return {
+        code,
+        message:
+          'Permintaan pop-up login sebelumnya dibatalkan. Silakan klik tombol masuk sekali lagi.',
+      };
+    case 'auth/popup-blocked':
+      return {
+        code,
+        message:
+          'Pop-up login Google diblokir oleh browser. Izinkan pop-up untuk situs ini atau gunakan tombol alternatif di bawah.',
+      };
+    case 'auth/unauthorized-domain':
+      return {
+        code,
+        message: `Domain "${hostname}" belum terdaftar di Authorized Domains Firebase Console (Authentication → Settings → Authorized domains). Tambahkan "${hostname}" lalu coba lagi.`,
+      };
+    case 'auth/operation-not-allowed':
+      return {
+        code,
+        message:
+          'Provider Login Google belum diaktifkan di Firebase Console (Authentication → Sign-in method → Google). Aktifkan terlebih dahulu lalu coba lagi.',
+      };
+    case 'auth/network-request-failed':
+      return {
+        code,
+        message:
+          'Gagal terhubung ke server autentikasi Google/Firebase. Periksa koneksi internet Anda lalu coba lagi.',
+      };
+    case 'auth/web-storage-unsupported':
+      return {
+        code,
+        message:
+          'Browser memblokir cookie atau penyimpanan lokal untuk login Google. Aktifkan cookie atau buka di tab browser biasa.',
+      };
+    case 'auth/account-exists-with-different-credential':
+      return {
+        code,
+        message:
+          'Alamat Gmail ini sudah terdaftar dengan metode masuk yang berbeda di Firebase Auth.',
+      };
+    case 'auth/invalid-api-key':
+    case 'auth/app-not-authorized':
+    case 'auth/configuration-not-found':
+      return {
+        code,
+        message: `Konfigurasi Firebase Auth tidak valid atau belum lengkap (${code}). Periksa konfigurasi project Firebase Anda.`,
+      };
+    case 'auth/internal-error':
+      return {
+        code,
+        message: `Terjadi kendala internal Google Sign-In (${code}). Jika membuka lewat iframe pratinjau atau cookie pihak ketiga diblokir, buka di tab baru dan pastikan domain "${hostname}" ada di Authorized Domains Firebase.`,
+      };
+    default:
+      return {
+        code,
+        message: `Gagal masuk dengan Gmail (${code}): ${rawMessage || 'Silakan coba lagi.'}`,
+      };
+  }
+}
+
+function formatWorkspaceError(err: unknown): { code: string; message: string } {
+  const code = (err as { code?: string })?.code || 'firestore/error';
+  const rawMessage = err instanceof Error ? err.message : String(err || '');
+  const lower = rawMessage.toLowerCase();
+
+  if (code === 'permission-denied' || lower.includes('permission')) {
+    return {
+      code,
+      message:
+        'Izin Firestore ditolak saat menyiapkan workspace toko Gmail Anda. Pastikan aturan keamanan Firestore terbaru sudah terpasang dan akun Gmail memiliki email terverifikasi.',
+    };
+  }
+  if (lower.includes('quota exceeded')) {
+    return {
+      code,
+      message:
+        'Kuota baca/tulis harian database Firestore telah tercapai (Quota exceeded). Coba lagi besok atau tingkatkan paket Firebase.',
+    };
+  }
+  if (code === 'unavailable' || lower.includes('offline')) {
+    return {
+      code,
+      message:
+        'Database Firestore sedang tidak terjangkau (offline). Periksa koneksi internet Anda lalu klik Coba Sambungkan Ulang.',
+    };
+  }
+  return {
+    code,
+    message: `Gagal menyiapkan workspace akun di Firestore (${code}): ${rawMessage || 'Silakan coba lagi.'}`,
+  };
 }
 
 export function FirebaseAuthProvider({ children }: { children: React.ReactNode }) {
@@ -92,8 +260,13 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
   });
   const [pendingInvite, setPendingInvite] = useState<StaffInvite | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [signingIn, setSigningIn] = useState(false);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
   const [pendingMap, setPendingMap] = useState<Record<string, boolean>>({});
+
+  const inFlightSetupRef = useRef<{ uid: string; promise: Promise<boolean> } | null>(null);
 
   const reportPendingSync = useCallback((key: string, pending: boolean) => {
     setPendingMap((prev) => {
@@ -102,13 +275,263 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
     });
   }, []);
 
+  const ensureUserWorkspace = useCallback(async (user: User): Promise<boolean> => {
+    if (inFlightSetupRef.current && inFlightSetupRef.current.uid === user.uid) {
+      return inFlightSetupRef.current.promise;
+    }
+
+    const setupPromise = (async (): Promise<boolean> => {
+      setWorkspaceLoading(true);
+      const email = resolveUserEmail(user);
+      const emailLower = email.toLowerCase();
+      const displayName = buildSafeDisplayName(user);
+      const photoURL = (user.photoURL || '').slice(0, 500);
+
+      if (!email) {
+        setAuthErrorCode('auth/missing-email');
+        setAuthError(
+          'Akun Google ini tidak memiliki alamat email yang terbaca. Gunakan akun Gmail lain.'
+        );
+        return false;
+      }
+
+      if (!user.emailVerified) {
+        setAuthErrorCode('auth/email-not-verified');
+        setAuthError(
+          'Email pada akun ini belum terverifikasi oleh Google. Gunakan akun Gmail yang sudah terverifikasi.'
+        );
+        return false;
+      }
+
+      const userRef = doc(db, 'users', user.uid);
+
+      const ensurePersonalTenantBatch = async (
+        batch: ReturnType<typeof writeBatch>,
+        branchName: string
+      ) => {
+        const personalTenantId = user.uid;
+        const storeName = buildPersonalStoreName(user);
+        const tenantRef = doc(db, 'tenants', personalTenantId);
+        const memberRef = doc(db, 'tenants', personalTenantId, 'members', user.uid);
+        const settingsRef = doc(
+          db,
+          'tenants',
+          personalTenantId,
+          'settings',
+          'store_default'
+        );
+
+        const [tenantSnap, memberSnap, settingsSnap] = await Promise.all([
+          getDocFresh(tenantRef),
+          getDocFresh(memberRef),
+          getDocFresh(settingsRef),
+        ]);
+
+        let writesAdded = 0;
+
+        if (!tenantSnap.exists()) {
+          batch.set(tenantRef, {
+            id: personalTenantId,
+            ownerUid: user.uid,
+            ownerEmail: email,
+            name: storeName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          writesAdded++;
+        }
+
+        if (!memberSnap.exists()) {
+          batch.set(memberRef, {
+            uid: user.uid,
+            email,
+            displayName,
+            photoURL,
+            role: 'owner',
+            status: 'approved',
+            branchName: branchName.slice(0, 100) || 'Cabang Utama',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          writesAdded++;
+        }
+
+        if (!settingsSnap.exists()) {
+          batch.set(settingsRef, {
+            ...DEFAULT_STORE_SETTINGS,
+            name: storeName,
+            ownerEmail: email,
+            updatedAt: serverTimestamp(),
+          });
+          writesAdded++;
+        }
+
+        return writesAdded;
+      };
+
+      try {
+        const snap = await getDocFresh(userRef);
+
+        if (!snap.exists()) {
+          let inviteData: StaffInvite | null = null;
+          if (emailLower) {
+            try {
+              const inviteSnap = await getDocFresh(doc(db, 'invites', emailLower));
+              if (inviteSnap.exists()) {
+                inviteData = inviteSnap.data() as StaffInvite;
+              }
+            } catch {
+              inviteData = null;
+            }
+          }
+
+          if (inviteData) {
+            const branchName = (inviteData.branchName || 'Cabang Utama').slice(0, 100);
+            const batch = writeBatch(db);
+            batch.set(doc(db, 'tenants', inviteData.tenantId, 'members', user.uid), {
+              uid: user.uid,
+              email,
+              displayName,
+              photoURL,
+              role: inviteData.role,
+              status: 'approved',
+              branchName,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            batch.set(userRef, {
+              uid: user.uid,
+              email,
+              displayName,
+              photoURL,
+              tenantId: inviteData.tenantId,
+              role: inviteData.role,
+              status: 'approved',
+              branchName,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            await batch.commit();
+            await deleteDoc(doc(db, 'invites', emailLower)).catch(() => {});
+          } else {
+            const personalTenantId = user.uid;
+            const batch = writeBatch(db);
+            await ensurePersonalTenantBatch(batch, 'Cabang Utama');
+            batch.set(userRef, {
+              uid: user.uid,
+              email,
+              displayName,
+              photoURL,
+              tenantId: personalTenantId,
+              role: 'owner',
+              status: 'approved',
+              branchName: 'Cabang Utama',
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            await batch.commit();
+          }
+        } else {
+          const existing = snap.data() as Partial<UserProfile> & { createdAt?: unknown };
+          const existingBranch =
+            typeof existing.branchName === 'string' && existing.branchName.trim()
+              ? existing.branchName.trim().slice(0, 100)
+              : 'Cabang Utama';
+
+          if (typeof existing.tenantId !== 'string' || !existing.tenantId.trim()) {
+            // Migrate legacy Stage 1 user cleanly to an isolated personal tenant
+            const personalTenantId = user.uid;
+            const batch = writeBatch(db);
+            await ensurePersonalTenantBatch(batch, existingBranch);
+            batch.set(userRef, {
+              uid: user.uid,
+              email:
+                typeof existing.email === 'string' && existing.email.trim()
+                  ? existing.email.trim()
+                  : email,
+              displayName,
+              photoURL,
+              tenantId: personalTenantId,
+              role: 'owner',
+              status: 'approved',
+              branchName: existingBranch,
+              createdAt: isFirestoreTimestamp(existing.createdAt)
+                ? existing.createdAt
+                : serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            await batch.commit();
+          } else if (existing.tenantId === user.uid) {
+            const batch = writeBatch(db);
+            const writesAdded = await ensurePersonalTenantBatch(batch, existingBranch);
+            if (writesAdded > 0) {
+              await batch.commit();
+            }
+          } else {
+            // If user belonged to another tenant but was removed from its members list, restore personal workspace
+            const teamMemberSnap = await getDocFresh(
+              doc(db, 'tenants', existing.tenantId, 'members', user.uid)
+            ).catch(() => null);
+
+            if (
+              teamMemberSnap &&
+              !teamMemberSnap.exists() &&
+              !teamMemberSnap.metadata.fromCache
+            ) {
+              const personalTenantId = user.uid;
+              const batch = writeBatch(db);
+              await ensurePersonalTenantBatch(batch, 'Cabang Utama');
+              batch.update(userRef, {
+                tenantId: personalTenantId,
+                role: 'owner',
+                status: 'approved',
+                displayName,
+                photoURL,
+                branchName: 'Cabang Utama',
+                updatedAt: serverTimestamp(),
+              });
+              await batch.commit();
+            }
+          }
+        }
+
+        setAuthError(null);
+        setAuthErrorCode(null);
+        return true;
+      } catch (err) {
+        console.error('Gagal inisialisasi workspace Gmail:', err);
+        const formatted = formatWorkspaceError(err);
+        setAuthErrorCode(formatted.code);
+        setAuthError(formatted.message);
+        return false;
+      } finally {
+        setWorkspaceLoading(false);
+        if (inFlightSetupRef.current?.uid === user.uid) {
+          inFlightSetupRef.current = null;
+        }
+      }
+    })();
+
+    inFlightSetupRef.current = { uid: user.uid, promise: setupPromise };
+    return setupPromise;
+  }, []);
+
   useEffect(() => {
     testConnection();
+
+    // Capture any redirect sign-in errors (if fallback redirect login was triggered)
+    getRedirectResult(auth).catch((err) => {
+      const formatted = formatFirebaseAuthError(err);
+      setAuthErrorCode(formatted.code);
+      setAuthError(formatted.message);
+    });
+
     let unsubProfile: (() => void) | null = null;
     let unsubMember: (() => void) | null = null;
     let unsubSettings: (() => void) | null = null;
     let unsubInvite: (() => void) | null = null;
     let activeTenantWatched: string | null = null;
+    let cancelled = false;
 
     const cleanupTenantListeners = () => {
       if (unsubMember) {
@@ -134,7 +557,6 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
       cleanupTenantListeners();
 
       setFirebaseUser(user);
-      setAuthError(null);
       setPendingInvite(null);
       setMemberDocProfile(null);
 
@@ -145,233 +567,12 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
         return;
       }
 
-      const email = (user.email || '').trim();
+      await ensureUserWorkspace(user);
+      if (cancelled) return;
+
+      const email = resolveUserEmail(user);
       const emailLower = email.toLowerCase();
-      const displayName = buildSafeDisplayName(user);
-      const photoURL = (user.photoURL || '').slice(0, 500);
       const userRef = doc(db, 'users', user.uid);
-
-      try {
-        const snap = await getDoc(userRef);
-
-        if (!snap.exists()) {
-          // Check if this Gmail already has a staff invite from a store owner
-          let inviteData: StaffInvite | null = null;
-          if (emailLower) {
-            try {
-              const inviteSnap = await getDoc(doc(db, 'invites', emailLower));
-              if (inviteSnap.exists()) {
-                inviteData = inviteSnap.data() as StaffInvite;
-              }
-            } catch {
-              inviteData = null;
-            }
-          }
-
-          if (inviteData) {
-            const batch = writeBatch(db);
-            batch.set(doc(db, 'tenants', inviteData.tenantId, 'members', user.uid), {
-              uid: user.uid,
-              email,
-              displayName,
-              photoURL,
-              role: inviteData.role,
-              status: 'approved',
-              branchName: (inviteData.branchName || 'Cabang Utama').slice(0, 100),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            batch.set(userRef, {
-              uid: user.uid,
-              email,
-              displayName,
-              photoURL,
-              tenantId: inviteData.tenantId,
-              role: inviteData.role,
-              status: 'approved',
-              branchName: (inviteData.branchName || 'Cabang Utama').slice(0, 100),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            await batch.commit();
-            await deleteDoc(doc(db, 'invites', emailLower)).catch(() => {});
-          } else {
-            // Auto-provision an isolated tenant workspace for every new Gmail user
-            const personalTenantId = user.uid;
-            const storeName = buildPersonalStoreName(user);
-            const batch = writeBatch(db);
-            batch.set(doc(db, 'tenants', personalTenantId), {
-              id: personalTenantId,
-              ownerUid: user.uid,
-              ownerEmail: email,
-              name: storeName,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            batch.set(doc(db, 'tenants', personalTenantId, 'members', user.uid), {
-              uid: user.uid,
-              email,
-              displayName,
-              photoURL,
-              role: 'owner',
-              status: 'approved',
-              branchName: 'Cabang Utama',
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            batch.set(doc(db, 'tenants', personalTenantId, 'settings', 'store_default'), {
-              ...DEFAULT_STORE_SETTINGS,
-              name: storeName,
-              ownerEmail: email,
-              updatedAt: serverTimestamp(),
-            });
-            batch.set(userRef, {
-              uid: user.uid,
-              email,
-              displayName,
-              photoURL,
-              tenantId: personalTenantId,
-              role: 'owner',
-              status: 'approved',
-              branchName: 'Cabang Utama',
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            await batch.commit();
-          }
-        } else {
-          const existing = snap.data() as Partial<UserProfile>;
-          // Migrate legacy Stage 1 users (who lack tenantId) into their own isolated tenant
-          if (!existing.tenantId) {
-            const personalTenantId = user.uid;
-            const storeName = buildPersonalStoreName(user);
-            const batch = writeBatch(db);
-            const tenantSnap = await getDoc(doc(db, 'tenants', personalTenantId)).catch(() => null);
-            if (!tenantSnap || !tenantSnap.exists()) {
-              batch.set(doc(db, 'tenants', personalTenantId), {
-                id: personalTenantId,
-                ownerUid: user.uid,
-                ownerEmail: email,
-                name: storeName,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
-              batch.set(doc(db, 'tenants', personalTenantId, 'members', user.uid), {
-                uid: user.uid,
-                email,
-                displayName,
-                photoURL,
-                role: 'owner',
-                status: 'approved',
-                branchName: existing.branchName || 'Cabang Utama',
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
-              batch.set(doc(db, 'tenants', personalTenantId, 'settings', 'store_default'), {
-                ...DEFAULT_STORE_SETTINGS,
-                name: storeName,
-                ownerEmail: email,
-                updatedAt: serverTimestamp(),
-              });
-            }
-            batch.update(userRef, {
-              tenantId: personalTenantId,
-              role: 'owner',
-              status: 'approved',
-              displayName,
-              photoURL,
-              updatedAt: serverTimestamp(),
-            });
-            await batch.commit();
-          } else if (existing.tenantId === user.uid) {
-            // Ensure personal tenant doc exists even if interrupted previously
-            const memberSnap = await getDoc(
-              doc(db, 'tenants', user.uid, 'members', user.uid)
-            ).catch(() => null);
-            if (!memberSnap || !memberSnap.exists()) {
-              const storeName = buildPersonalStoreName(user);
-              const batch = writeBatch(db);
-              batch.set(doc(db, 'tenants', user.uid), {
-                id: user.uid,
-                ownerUid: user.uid,
-                ownerEmail: email,
-                name: storeName,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
-              batch.set(doc(db, 'tenants', user.uid, 'members', user.uid), {
-                uid: user.uid,
-                email,
-                displayName,
-                photoURL,
-                role: 'owner',
-                status: 'approved',
-                branchName: existing.branchName || 'Cabang Utama',
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
-              batch.set(doc(db, 'tenants', user.uid, 'settings', 'store_default'), {
-                ...DEFAULT_STORE_SETTINGS,
-                name: storeName,
-                ownerEmail: email,
-                updatedAt: serverTimestamp(),
-              });
-              await batch.commit();
-            }
-          } else {
-            // If user belonged to another tenant but was removed from its members list, restore their own personal workspace
-            const teamMemberSnap = await getDoc(
-              doc(db, 'tenants', existing.tenantId, 'members', user.uid)
-            ).catch(() => null);
-            if (teamMemberSnap && !teamMemberSnap.exists() && !teamMemberSnap.metadata.fromCache) {
-              const personalTenantId = user.uid;
-              const storeName = buildPersonalStoreName(user);
-              const batch = writeBatch(db);
-              const personalTenantSnap = await getDoc(
-                doc(db, 'tenants', personalTenantId)
-              ).catch(() => null);
-              if (!personalTenantSnap || !personalTenantSnap.exists()) {
-                batch.set(doc(db, 'tenants', personalTenantId), {
-                  id: personalTenantId,
-                  ownerUid: user.uid,
-                  ownerEmail: email,
-                  name: storeName,
-                  createdAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
-                });
-                batch.set(doc(db, 'tenants', personalTenantId, 'members', user.uid), {
-                  uid: user.uid,
-                  email,
-                  displayName,
-                  photoURL,
-                  role: 'owner',
-                  status: 'approved',
-                  branchName: 'Cabang Utama',
-                  createdAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
-                });
-                batch.set(doc(db, 'tenants', personalTenantId, 'settings', 'store_default'), {
-                  ...DEFAULT_STORE_SETTINGS,
-                  name: storeName,
-                  ownerEmail: email,
-                  updatedAt: serverTimestamp(),
-                });
-              }
-              batch.update(userRef, {
-                tenantId: personalTenantId,
-                role: 'owner',
-                status: 'approved',
-                displayName,
-                photoURL,
-                updatedAt: serverTimestamp(),
-              });
-              await batch.commit();
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('Inisialisasi workspace Gmail:', err);
-      }
 
       if (emailLower) {
         unsubInvite = onSnapshot(
@@ -416,7 +617,13 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
                 () => setMemberDocProfile(null)
               );
 
-              const settingsRef = doc(db, 'tenants', targetTenantId, 'settings', 'store_default');
+              const settingsRef = doc(
+                db,
+                'tenants',
+                targetTenantId,
+                'settings',
+                'store_default'
+              );
               unsubSettings = onSnapshot(
                 settingsRef,
                 { includeMetadataChanges: true },
@@ -437,18 +644,27 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
                     }
                   }
                 },
-                (err) =>
+                (err) => {
+                  const formatted = formatWorkspaceError(err);
+                  setAuthErrorCode(formatted.code);
+                  setAuthError(formatted.message);
                   handleFirestoreError(
                     err,
                     OperationType.GET,
                     `tenants/${targetTenantId}/settings/store_default`
-                  )
+                  );
+                }
               );
             }
+          } else {
+            setUserDocProfile(null);
           }
           setAuthLoading(false);
         },
         (err) => {
+          const formatted = formatWorkspaceError(err);
+          setAuthErrorCode(formatted.code);
+          setAuthError(formatted.message);
           setAuthLoading(false);
           handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
         }
@@ -456,36 +672,66 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
     });
 
     return () => {
+      cancelled = true;
       unsubAuth();
       if (unsubProfile) unsubProfile();
       if (unsubInvite) unsubInvite();
       cleanupTenantListeners();
     };
-  }, [reportPendingSync]);
+  }, [ensureUserWorkspace, reportPendingSync]);
 
   const signInWithGoogle = async () => {
+    setSigningIn(true);
     setAuthError(null);
+    setAuthErrorCode(null);
     try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err: unknown) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setAuthError('Jendela login Google ditutup sebelum selesai.');
-      } else if (code === 'auth/popup-blocked') {
-        setAuthError('Pop-up login diblokir browser. Izinkan pop-up lalu coba lagi.');
-      } else {
-        setAuthError('Gagal masuk dengan Gmail. Periksa koneksi internet Anda.');
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (cred?.user) {
+        await ensureUserWorkspace(cred.user);
       }
+    } catch (err: unknown) {
+      const formatted = formatFirebaseAuthError(err);
+      setAuthErrorCode(formatted.code);
+      setAuthError(formatted.message);
+    } finally {
+      setSigningIn(false);
     }
   };
 
+  const signInWithGoogleRedirect = async () => {
+    setSigningIn(true);
+    setAuthError(null);
+    setAuthErrorCode(null);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err: unknown) {
+      const formatted = formatFirebaseAuthError(err);
+      setAuthErrorCode(formatted.code);
+      setAuthError(formatted.message);
+      setSigningIn(false);
+    }
+  };
+
+  const retryWorkspaceSetup = async () => {
+    const current = auth.currentUser;
+    if (!current) {
+      await signInWithGoogle();
+      return;
+    }
+    setAuthError(null);
+    setAuthErrorCode(null);
+    await ensureUserWorkspace(current);
+  };
+
   const signOutUser = async () => {
+    setAuthError(null);
+    setAuthErrorCode(null);
     await signOut(auth);
   };
 
   const acceptPendingInvite = async () => {
     if (!firebaseUser || !pendingInvite) return;
-    const email = (firebaseUser.email || '').trim();
+    const email = resolveUserEmail(firebaseUser);
     const emailLower = email.toLowerCase();
     const displayName = buildSafeDisplayName(firebaseUser);
     const photoURL = (firebaseUser.photoURL || '').slice(0, 500);
@@ -516,7 +762,7 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
 
   const dismissPendingInvite = async () => {
     if (!firebaseUser) return;
-    const emailLower = (firebaseUser.email || '').trim().toLowerCase();
+    const emailLower = resolveUserEmail(firebaseUser).toLowerCase();
     if (!emailLower) return;
     await deleteDoc(doc(db, 'invites', emailLower));
     setPendingInvite(null);
@@ -545,10 +791,15 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
         storeSettings,
         pendingInvite,
         authLoading,
+        signingIn,
+        workspaceLoading,
         authError,
+        authErrorCode,
         hasPendingSync,
         reportPendingSync,
         signInWithGoogle,
+        signInWithGoogleRedirect,
+        retryWorkspaceSetup,
         signOutUser,
         acceptPendingInvite,
         dismissPendingInvite,
